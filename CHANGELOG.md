@@ -16,6 +16,8 @@ for that.
 
 ## [Unreleased]
 
+## [0.1.3] — 2026-11-28
+
 ### Security
 
 - **SUP2-03 + R4: releases only from main, tag == crate version.** A new
@@ -394,7 +396,8 @@ everything listed under `[0.1.1]` ships in this release.
   with it.
 - **matrix-rust-sdk** — Apache-2.0.
 
-[Unreleased]: https://github.com/jpzk/iambitchx/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/jpzk/iambitchx/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.3
 [0.1.2]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.0
