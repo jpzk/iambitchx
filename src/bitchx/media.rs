@@ -253,7 +253,7 @@ pub(crate) fn mime_of(name: &str) -> &'static str {
 
 /// `/get -o` hands only these passive types to the desktop opener. A remote
 /// sender picks both the name and the bytes, and openers (xdg-open, gio,
-/// LaunchServices, ShellExecute) sniff the content of anything with no or an
+/// `LaunchServices`, `ShellExecute`) sniff the content of anything with no or an
 /// unregistered extension, so a denylist cannot be complete: everything not
 /// listed here is saved but never opened.
 pub(crate) const OPEN_ALLOWLIST: &[&str] = &[
