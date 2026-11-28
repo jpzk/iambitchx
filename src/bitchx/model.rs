@@ -8,6 +8,7 @@ use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, UserId};
 
 use crate::bitchx::channels::{JoinTarget, ListArgs, ListEntry};
 pub(crate) use crate::bitchx::commands::Secret;
+pub(crate) use crate::bitchx::media::Media;
 
 /// A terminal colour, for the splash art.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +119,9 @@ pub(crate) enum Line {
         target: String,
         quote: Option<String>,
     },
+    /// A media message (`m.image`, `m.file`, ...) from the Matrix side. The
+    /// window numbers it and shows it as `<nick> [m.image #n] name`.
+    Media { nick: String, own: bool, media: Media },
     /// Protocol debug line (`/set debug on`): ` DBG cat text`, magenta tag;
     /// `cat` empty for the flood guard's `DBG (suppressed N)`.
     Debug { cat: String, text: String },
@@ -580,6 +584,20 @@ pub(crate) enum Effect {
     Receipt {
         room_id: OwnedRoomId,
         event_id: String,
+    },
+    /// `/get`: download media `#n` of a room into the download directory,
+    /// then open it if `open`.
+    Get {
+        room_id: OwnedRoomId,
+        n: usize,
+        media: Media,
+        open: bool,
+    },
+    /// `/upload`: send the local file `path` (with `caption`) to a room.
+    Upload {
+        room_id: OwnedRoomId,
+        path: String,
+        caption: Option<String>,
     },
     Quit,
 }

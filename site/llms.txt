@@ -21,13 +21,14 @@
 - /ignore NICK|@user:server and /unignore NICK use the Matrix account ignore list (m.ignored_user_list); bare /ignore lists it; messages from ignored users are also hidden client-side
 - /alias NAME body (user aliases, $1..$9 and $* args, depth limit 8, built-ins cannot be shadowed), /alias -NAME, bare /alias lists; /bind KEY /command for ^X, M-x, F1..F12, /bind -KEY, bare /bind lists; saved in config.toml
 - /mode maps IRC modes to Matrix room state: +i invite-only (join rule), +m moderated (events_default 50), +t topic lock, +o op, +b ban; bare /mode and the status bar show the modes (e.g. +it)
+- Media: messages numbered per window ([m.image #3] cat.png); /get [-o] [N|#N] downloads the Nth-last media (encrypted attachments decrypted by the SDK) to $XDG_DOWNLOAD_DIR or ~/Downloads/iambitchx/ with a sanitised, never-overwriting name, -o opens it; /upload PATH [caption] sends a file (refuses directories, missing files, > 100 MB)
 - Read-only channels: a refused send says which power level is needed
 - Presence: away/online sent and shown
 - History backfill when a window opens
 - Reactions: shown as `* nick reacted KEY to "short quote"`; /react KEY [N] reacts to the last or Nth-last message
 - Typing: `[typing: nick, nick]` in the status bar; typing notices sent while the input has text (/set SEND_TYPING ON|OFF)
 - Read receipts: m.read + m.fully_read for the newest event of the active window (/set SEND_RECEIPTS ON|OFF)
-- Not supported (yet): threads, edits, media upload/download
+- Not supported (yet): threads, edits
 
 ### Login
 - Password (prompted, or password_file in the config)

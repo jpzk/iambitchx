@@ -13,6 +13,7 @@
 //!   formatter indents their continuation rows under the text.
 
 use crate::bitchx::channels::ListEntry;
+use crate::bitchx::media::Media;
 use crate::bitchx::model::{Line, RoomSnapshot, Run};
 
 /// Unicode general category `Cf` (format characters, Unicode 15.1): bidi
@@ -170,6 +171,17 @@ pub(crate) fn clean_line(line: Line) -> Line {
             key: clip(&one_line(&key), REACTION_KEY_MAX),
             target: o(target),
             quote: quote.map(|q| short_quote(&q)),
+        },
+        Line::Media { nick, own, media } => Line::Media {
+            nick: o(nick),
+            own,
+            media: Media {
+                kind: o(media.kind),
+                name: o(media.name),
+                caption: opt(media.caption),
+                // never shown: the JSON the SDK reads back on `/get`
+                source: media.source,
+            },
         },
         l @ Line::WhoisRule => l,
     }
