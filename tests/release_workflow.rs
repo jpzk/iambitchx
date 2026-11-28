@@ -90,7 +90,8 @@ fn attestations_only_for_v_tags() {
         let step = lines[start..i].join("\n");
         assert!(
             step.contains(
-                "if: ${{ github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}"
+                "if: ${{ github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') \
+                 && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}"
             ),
             "attest step without tag guard:\n{step}\n{l}"
         );
