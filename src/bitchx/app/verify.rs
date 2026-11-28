@@ -6,7 +6,7 @@ use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use crate::bitchx::app::{App, Confirm, PendingVerify};
 use crate::bitchx::commands::VerifyCmd;
 use crate::bitchx::e2ee::{encrypt_prompt, sas_lines};
-use crate::bitchx::model::{Effect, Line, ReqDevice, VerifyAction, VerifyUpdate};
+use crate::bitchx::model::{Effect, Line, ReqDevice, VerifyAction, VerifyUpdate, nick_of};
 
 impl App {
     /// `/encrypt`: ask first; enabling encryption can never be undone.
@@ -167,8 +167,14 @@ impl App {
                         let dev =
                             v.device.as_deref().map(|d| format!(" [{d}]")).unwrap_or_default();
                         let amb = if v.ambiguous { ", emoji ambiguous" } else { "" };
+                        // E2: a peer's emoji flow waiting for our consent says how.
+                        let todo = if v.state == "emoji offered" {
+                            format!(" -- /verify accept {}", v.user)
+                        } else {
+                            String::new()
+                        };
                         format!(
-                            "Verification {dir} {}{dev}: {}{amb} (flow {})",
+                            "Verification {dir} {}{dev}: {}{amb} (flow {}){todo}",
                             v.user, v.state, v.flow_id
                         )
                     })
@@ -290,8 +296,17 @@ impl App {
             },
             VerifyUpdate::SasOffered => {
                 set_state(self, "emoji offered");
+                // ` iamBitchX: ...` so a waiting peer is never missed.
+                vec![Line::Error(format!(
+                    "{} started emoji verification -- /verify accept {user} to compare emoji, or /verify cancel {user}",
+                    nick_of(user)
+                ))]
+            },
+            VerifyUpdate::SasAccepted => {
+                set_state(self, "emoji accepted");
                 vec![Line::Info(format!(
-                    "{user} started emoji verification -- /verify accept {user} to compare emoji, or /verify cancel {user}"
+                    "{} started emoji verification on your request -- accepted, compare the emoji",
+                    nick_of(user)
                 ))]
             },
             VerifyUpdate::Emoji(emojis) => {
@@ -338,10 +353,20 @@ impl App {
                     None => format!("{user} is now verified"),
                 })]
             },
-            VerifyUpdate::Cancelled(reason) => {
-                let mut lines = vec![Line::Error(format!(
-                    "Verification with {user} cancelled: {reason}"
-                ))];
+            VerifyUpdate::Cancelled(_) | VerifyUpdate::PeerCancelled { .. } => {
+                let head = match update {
+                    VerifyUpdate::PeerCancelled { code, reason } => format!(
+                        "{} cancelled emoji verification ({}: {})",
+                        nick_of(user),
+                        clip(&code, 64),
+                        clip(&reason, 200)
+                    ),
+                    VerifyUpdate::Cancelled(reason) => {
+                        format!("Verification with {user} cancelled: {reason}")
+                    },
+                    _ => unreachable!(),
+                };
+                let mut lines = vec![Line::Error(head)];
                 let ours = self
                     .verifications
                     .iter()
@@ -406,4 +431,14 @@ fn req_device_label(d: &ReqDevice) -> String {
             s(claimed)
         ),
     }
+}
+
+/// At most `max` chars of remote text (a custom cancel code is any string).
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let mut c: String = s.chars().take(max).collect();
+    c.push_str("...");
+    c
 }

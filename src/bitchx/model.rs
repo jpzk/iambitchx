@@ -754,14 +754,24 @@ pub(crate) enum VerifyUpdate {
     },
     /// Both sides are ready; SAS can start.
     Ready,
-    /// E2: the peer started emoji (SAS); it waits for `/verify accept`.
+    /// E2: the peer started emoji (SAS) on their request; it waits for
+    /// `/verify accept`.
     SasOffered,
+    /// The peer started emoji (SAS) on the request WE sent (e.g. they won
+    /// start glare): accepted, as sending the request was our consent.
+    SasAccepted,
     /// The short auth string: 7 (emoji, name) pairs.
     Emoji(Vec<(String, String)>),
     /// We confirmed; waiting for the other side.
     Confirmed,
     Done,
+    /// Ended by us or the SDK (`code: reason`).
     Cancelled(String),
+    /// The peer sent `m.key.verification.cancel`: its code and the reason.
+    PeerCancelled {
+        code: String,
+        reason: String,
+    },
 }
 
 #[cfg(test)]

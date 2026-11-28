@@ -7,7 +7,8 @@
 use futures::StreamExt;
 use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::verification::{
-    SasState, SasVerification, Verification, VerificationRequest, VerificationRequestState,
+    CancelInfo, SasState, SasVerification, Verification, VerificationRequest,
+    VerificationRequestState,
 };
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
@@ -111,6 +112,11 @@ pub(crate) fn track_request(
     tokio::spawn(async move {
         let mut changes = req.changes();
         let mut state = Some(req.state());
+        // The tracker of the live SAS. Start glare (both sides sent
+        // `m.key.verification.start`) makes the SDK replace our SAS with the
+        // peer's when their user id is smaller: the request transitions
+        // again, the old tracker is dropped and the new SAS followed.
+        let mut sas_task: Option<tokio::task::JoinHandle<()>> = None;
         loop {
             let st = match state.take() {
                 Some(s) => s,
@@ -128,6 +134,11 @@ pub(crate) fn track_request(
                     if req.we_started()
                         && let Err(e) = start_sas(&req).await
                     {
+                        // The peer's start arrived first: the request already
+                        // follows their SAS, the next state reports it.
+                        if matches!(req.state(), VerificationRequestState::Transitioned { .. }) {
+                            continue;
+                        }
                         update(&tx, &user, VerifyUpdate::Cancelled(e.to_string()));
                         let _ = req.cancel().await;
                         break;
@@ -135,7 +146,10 @@ pub(crate) fn track_request(
                 },
                 VerificationRequestState::Transitioned { verification, .. } => {
                     if let Verification::SasV1(sas) = verification {
-                        track_sas(sas, tx.clone());
+                        if let Some(old) = sas_task.take() {
+                            old.abort();
+                        }
+                        sas_task = Some(track_sas(sas, req.we_started(), tx.clone()));
                     } else {
                         update(
                             &tx,
@@ -143,7 +157,13 @@ pub(crate) fn track_request(
                             VerifyUpdate::Cancelled("only emoji (SAS) is supported".into()),
                         );
                         let _ = req.cancel().await;
+                        break;
                     }
+                },
+                // Once a SAS runs, its tracker reports the end.
+                VerificationRequestState::Done | VerificationRequestState::Cancelled(_)
+                    if sas_task.is_some() =>
+                {
                     break;
                 },
                 VerificationRequestState::Done => {
@@ -151,7 +171,7 @@ pub(crate) fn track_request(
                     break;
                 },
                 VerificationRequestState::Cancelled(info) => {
-                    update(&tx, &user, VerifyUpdate::Cancelled(info.reason().to_string()));
+                    update(&tx, &user, cancelled(&info));
                     break;
                 },
             }
@@ -159,9 +179,16 @@ pub(crate) fn track_request(
     });
 }
 
-/// Follow a SAS verification. E2: one the other side started is never
-/// accepted here -- it is offered to the user, who runs `/verify accept`.
-pub(crate) fn track_sas(sas: SasVerification, tx: Tx) {
+/// Follow a SAS verification. E2: one the other side started on THEIR
+/// request is never accepted here -- it is offered to the user, who runs
+/// `/verify accept`. One the peer started on a ready request WE sent (start
+/// glare they won, or they simply started first) is accepted: sending the
+/// request was our consent. Confirm / mismatch always stay manual.
+pub(crate) fn track_sas(
+    sas: SasVerification,
+    our_request: bool,
+    tx: Tx,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let user = sas.other_user_id().to_owned();
         let mut changes = sas.changes();
@@ -175,8 +202,17 @@ pub(crate) fn track_sas(sas: SasVerification, tx: Tx) {
                 },
             };
             match st {
-                SasState::Started { .. } if sas_awaits_consent(sas.we_started(), true) => {
-                    update(&tx, &user, VerifyUpdate::SasOffered);
+                // `Started`: the peer sent `m.key.verification.start`.
+                SasState::Started { .. } => match peer_sas(our_request) {
+                    PeerSas::Offer => update(&tx, &user, VerifyUpdate::SasOffered),
+                    PeerSas::Accept => match sas.accept().await {
+                        Ok(()) => update(&tx, &user, VerifyUpdate::SasAccepted),
+                        Err(e) => {
+                            update(&tx, &user, VerifyUpdate::Cancelled(e.to_string()));
+                            let _ = sas.cancel().await;
+                            break;
+                        },
+                    },
                 },
                 SasState::KeysExchanged { emojis, decimals } => {
                     let pairs = if let Some(e) = emojis {
@@ -200,19 +236,46 @@ pub(crate) fn track_sas(sas: SasVerification, tx: Tx) {
                     break;
                 },
                 SasState::Cancelled(info) => {
-                    update(&tx, &user, VerifyUpdate::Cancelled(info.reason().to_string()));
+                    update(&tx, &user, cancelled(&info));
                     break;
                 },
                 _ => {},
             }
         }
-    });
+    })
 }
 
-/// E2: a SAS the peer started (state `Started`) waits for an explicit
-/// `/verify accept`; ours, or one already accepted, never does.
-fn sas_awaits_consent(we_started: bool, started: bool) -> bool {
-    !we_started && started
+/// A cancel with its code (`m.user`, `m.timeout`, ...) and the SDK's reason
+/// for it; one the peer sent is reported as theirs.
+fn cancelled(info: &CancelInfo) -> VerifyUpdate {
+    cancel_update(info.cancelled_by_us(), info.cancel_code().as_str(), info.reason())
+}
+
+fn cancel_update(by_us: bool, code: &str, reason: &str) -> VerifyUpdate {
+    if by_us {
+        VerifyUpdate::Cancelled(format!("{code}: {reason}"))
+    } else {
+        VerifyUpdate::PeerCancelled { code: code.to_owned(), reason: reason.to_owned() }
+    }
+}
+
+/// What a SAS the peer started (state `Started`) gets.
+#[derive(Debug, PartialEq, Eq)]
+enum PeerSas {
+    /// E2: their own flow -- wait for an explicit `/verify accept`.
+    Offer,
+    /// On the request we sent: we consented by sending it.
+    Accept,
+}
+
+/// E2 + start glare: `our_request` is the SDK's `we_started()` of the
+/// request the SAS transitioned from (it is ready: it transitioned).
+fn peer_sas(our_request: bool) -> PeerSas {
+    if our_request {
+        PeerSas::Accept
+    } else {
+        PeerSas::Offer
+    }
 }
 
 /// E6: `start_sas` answers `Ok(None)` (not an error) when the request is not
@@ -264,13 +327,11 @@ pub(crate) async fn verify(
 
     match action {
         VerifyAction::Accept => {
-            // E2: the emoji flow the peer started is accepted only here.
+            // E2: the emoji flow the peer started on their request is
+            // accepted only here (explicit consent accepts any waiting one).
             if let Some(f) = &flow_id
                 && let Ok(sas) = sas_of(client, &user, f).await
-                && sas_awaits_consent(
-                    sas.we_started(),
-                    matches!(sas.state(), SasState::Started { .. }),
-                )
+                && matches!(sas.state(), SasState::Started { .. })
             {
                 sas.accept().await?;
                 info(
@@ -455,11 +516,31 @@ mod tests {
 
     #[test]
     fn test_e2_peer_sas_needs_explicit_accept() {
-        // the peer started it and it is waiting: only /verify accept moves it
-        assert!(sas_awaits_consent(false, true));
-        // ours, or past `Started` (accepted / keys exchanged): nothing to accept
-        assert!(!sas_awaits_consent(true, true));
-        assert!(!sas_awaits_consent(false, false));
+        // the peer started it on their own request: only /verify accept moves it
+        assert_eq!(peer_sas(false), PeerSas::Offer);
+    }
+
+    /// Start glare (live, 2026-11-28): we sent the request, both sides sent
+    /// a start, the peer's smaller user id won and the SDK runs their SAS on
+    /// our ready request. It is accepted without `/verify accept`.
+    #[test]
+    fn test_glare_lost_on_our_request_auto_accepts() {
+        assert_eq!(peer_sas(true), PeerSas::Accept);
+    }
+
+    #[test]
+    fn test_peer_cancel_carries_code() {
+        assert_eq!(
+            cancel_update(false, "m.user", "The user cancelled the verification."),
+            VerifyUpdate::PeerCancelled {
+                code: "m.user".into(),
+                reason: "The user cancelled the verification.".into(),
+            }
+        );
+        assert_eq!(
+            cancel_update(true, "m.mismatched_sas", "x"),
+            VerifyUpdate::Cancelled("m.mismatched_sas: x".into())
+        );
     }
 
     #[test]

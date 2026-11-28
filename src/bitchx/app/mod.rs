@@ -866,6 +866,10 @@ impl App {
                 );
                 self.info("/upload PATH [caption]: send a file (max 100 MB)");
                 self.info(
+                    "/verify start NICK, /verify accept|confirm|mismatch|cancel NICK: emoji \
+                     verification; bare /verify lists flows, peer-started ones awaiting accept",
+                );
+                self.info(
                     "Keys: Alt-1..9 window, Ctrl-N/Ctrl-P next/prev, PgUp/PgDn scroll, Tab nick",
                 );
                 vec![]

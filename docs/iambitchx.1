@@ -121,6 +121,31 @@ Request a new verification with the specified user.
 Recover the encryption secrets from the backup on your homeserver, verifying this session.
 .El
 
+.Sh "VERIFICATION"
+The slash interface verifies with emoji (SAS) only.
+.Bl -tag -width Ds
+.It Sy "/verify start NICK [device]"
+Send a verification request (to one device, else the cross-signing identity).
+When it is ready the emoji flow starts.
+If both sides start emoji at once (start glare), the user id that sorts first wins;
+when that is the peer, their flow runs on our request and is accepted automatically,
+because sending the request was the consent.
+.It Sy "/verify accept NICK [flow]"
+Accept a request, or an emoji flow the peer started on THEIR request.
+Such a flow is never accepted automatically; the client prints
+.Dl iamBitchX: NICK started emoji verification -- /verify accept @user:server to compare emoji
+.It Sy "/verify confirm|mismatch NICK [flow]"
+The emoji match, or they do not. Always manual.
+.It Sy "/verify cancel NICK [flow]"
+Cancel a flow.
+.It Sy "/verify"
+List pending flows; one waiting for your consent ends with
+.Ql -- /verify accept @user:server .
+.El
+.Pp
+A cancel from the peer shows its code and reason, e.g.
+.Ql NICK cancelled emoji verification (m.user: The user cancelled the verification.)
+
 .Sh "MESSAGE COMMANDS"
 .Bl -tag -width Ds
 .It Sy ":message"

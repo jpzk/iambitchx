@@ -410,8 +410,14 @@ fn test_e2_peer_sas_offered_needs_accept() {
         update: VerifyUpdate::SasOffered,
     });
     assert_eq!(app.verifications[0].state, "emoji offered");
+    assert!(matches!(last(&app), Line::Error(t)
+    if t.starts_with(&format!(
+        "{} started emoji verification -- /verify accept @armin:remote.tld",
+        nick_of(&armin)
+    ))));
+    typed(&mut app, "/verify");
     assert!(matches!(last(&app), Line::Info(t)
-        if t.contains("started emoji verification") && t.contains("/verify accept")));
+        if t.contains("emoji offered") && t.ends_with("-- /verify accept @armin:remote.tld")));
     assert_eq!(
         typed(&mut app, "/verify accept armin"),
         vec![Effect::Verify {
@@ -515,4 +521,74 @@ fn test_e4_flow_names_device_or_identity() {
                 .into()
         )
     );
+}
+
+/// Start glare (live, 2026-11-28): we sent the request, the peer won the
+/// start race and their SAS was accepted for us (`SasAccepted`): no
+/// `/verify accept` prompt, the emoji follow, confirm stays manual.
+#[test]
+fn test_glare_lost_on_our_request_needs_no_accept() {
+    let mut app = app();
+    let armin = owned_user_id!("@armin:remote.tld");
+    let mx = |app: &mut App, update| app.handle_mx(MxEvent::Verify { user: armin.clone(), update });
+    mx(
+        &mut app,
+        VerifyUpdate::Requested {
+            flow_id: "flowG".into(),
+            device: None,
+            room_id: None,
+            we_started: true,
+            identity: true,
+        },
+    );
+    mx(&mut app, VerifyUpdate::Ready);
+    mx(&mut app, VerifyUpdate::SasAccepted);
+    assert_eq!(app.verifications[0].state, "emoji accepted");
+    assert!(matches!(last(&app), Line::Info(t)
+        if t.contains("on your request -- accepted") && !t.contains("/verify accept")));
+    let emoji: Vec<(String, String)> = (0..7).map(|i| (format!("e{i}"), format!("n{i}"))).collect();
+    mx(&mut app, VerifyUpdate::Emoji(emoji));
+    assert_eq!(app.verifications[0].state, "emoji");
+    assert_eq!(
+        typed(&mut app, "/verify confirm armin"),
+        vec![Effect::Verify {
+            user: armin.clone(),
+            flow_id: Some("flowG".into()),
+            action: VerifyAction::Confirm,
+        }]
+    );
+}
+
+/// A peer cancel names its code and reason, sanitised, and ends the flow.
+#[test]
+fn test_peer_cancel_shows_code() {
+    let mut app = app();
+    let armin = owned_user_id!("@armin:remote.tld");
+    app.handle_mx(MxEvent::Verify {
+        user: armin.clone(),
+        update: VerifyUpdate::Requested {
+            flow_id: "flowC".into(),
+            device: None,
+            room_id: None,
+            we_started: true,
+            identity: true,
+        },
+    });
+    app.handle_mx(MxEvent::Verify {
+        user: armin.clone(),
+        update: VerifyUpdate::PeerCancelled {
+            code: "m.user\x1b[31m".into(),
+            reason: "The user cancelled the verification.\n".into(),
+        },
+    });
+    assert!(app.verifications.is_empty());
+    let Line::Error(t) = last(&app) else {
+        panic!("{:?}", last(&app))
+    };
+    assert!(
+        t.starts_with(&format!("{} cancelled emoji verification (m.user", nick_of(&armin))),
+        "{t}"
+    );
+    assert!(t.contains(": The user cancelled the verification."), "{t}");
+    assert!(!t.contains('\x1b') && !t.contains('\n'), "{t:?}");
 }
