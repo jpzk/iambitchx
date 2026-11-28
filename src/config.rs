@@ -306,6 +306,10 @@ pub(crate) struct ApplicationSettings {
     pub sqlite_dir: PathBuf,
     pub sqlite_cache_dir: PathBuf,
     pub logs_dir: PathBuf,
+    /// The resolved data directory (`iambitchx/`, or the legacy `iamb/`):
+    /// `/set LOG` defaults to its `logs/`, so logging never creates a second
+    /// data directory that would shadow the legacy one on the next start.
+    pub data_dir: PathBuf,
 }
 
 impl ApplicationSettings {
@@ -408,6 +412,7 @@ impl ApplicationSettings {
             sqlite_dir: profile_data.join("sqlite"),
             sqlite_cache_dir: profile_cache.join("sqlite"),
             logs_dir,
+            data_dir: data,
             profile_name,
         })
     }
@@ -568,6 +573,7 @@ mod tests {
         assert_eq!(s.user_id.as_str(), "@carla:home-srv.test");
         assert_eq!(s.session_json, base.join("iamb/profiles/carla/session.json"));
         assert_eq!(s.sqlite_dir, base.join("iamb/profiles/carla/sqlite"));
+        assert_eq!(s.data_dir, base.join("iamb"));
         std::fs::remove_dir_all(&base).unwrap();
     }
 

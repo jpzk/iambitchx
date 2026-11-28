@@ -148,6 +148,11 @@ for that.
 
 ### Fixed
 
+- `/lastlog -clear` no longer shifts later edits, redactions and replies onto
+  the wrong line (event ids were not filtered with the lines).
+- `/set LOG ON` with the default directory logs inside the data directory
+  in use (also a legacy `iamb/` one) instead of creating `iambitchx/`, which
+  made the next start look for the session there and ask to log in again.
 - **Emoji verification start glare.** When we sent `/verify start` and both
   sides started emoji (SAS) at once, the spec lets the smaller user id win;
   if that was the peer, their SAS ran on our request but waited silently for
