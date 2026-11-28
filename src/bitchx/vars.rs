@@ -32,6 +32,10 @@
 //! `$XDG_DATA_HOME/iambitchx/logs`): irssi-style window logs, see
 //! [`crate::bitchx::logfile`].
 //!
+//! `SEND_TYPING` and `SEND_RECEIPTS` (bool, default ON): iamBitchX extras,
+//! whether typing notices and read receipts (`m.read` + `m.fully_read`) go
+//! out to the homeserver.
+//!
 //! Values persist in `config.toml` under `[settings.bitchx]`, except `DEBUG`
 //! and `DEBUG_RAW`: those are session-scoped and never written or read.
 use std::fmt::Write as _;
@@ -60,6 +64,8 @@ pub(crate) const NAMES: &[&str] = &[
     "LOG",
     "LOG_DIR",
     "NOTIFY",
+    "SEND_RECEIPTS",
+    "SEND_TYPING",
     "TIMESTAMP",
     "TIMESTAMP_STRING",
 ];
@@ -128,6 +134,8 @@ pub(crate) struct BitchxConfig {
     pub log: Option<bool>,
     pub log_dir: Option<String>,
     pub notify: Option<bool>,
+    pub send_receipts: Option<bool>,
+    pub send_typing: Option<bool>,
     pub timestamp: Option<bool>,
     pub timestamp_string: Option<String>,
     /// `/theme`: the theme name.
@@ -156,6 +164,8 @@ impl BitchxConfig {
             log: self.log.or(other.log),
             log_dir: self.log_dir.or(other.log_dir),
             notify: self.notify.or(other.notify),
+            send_receipts: self.send_receipts.or(other.send_receipts),
+            send_typing: self.send_typing.or(other.send_typing),
             timestamp: self.timestamp.or(other.timestamp),
             timestamp_string: self.timestamp_string.or(other.timestamp_string),
             theme: self.theme.or(other.theme),
@@ -196,6 +206,10 @@ pub(crate) struct Vars {
     pub hilight: String,
     /// Send a desktop (OSC 777/9) notification on a mention.
     pub notify: bool,
+    /// Send read receipts (`m.read` + `m.fully_read`) for the active window.
+    pub send_receipts: bool,
+    /// Send typing notices while the input line has text.
+    pub send_typing: bool,
     pub timestamp: bool,
     pub timestamp_string: String,
     /// The `/theme` in use (see [`crate::bitchx::theme`]).
@@ -220,6 +234,8 @@ impl Default for Vars {
             log: false,
             log_dir: String::new(),
             notify: false,
+            send_receipts: true,
+            send_typing: true,
             timestamp: false,
             timestamp_string: DEFAULT_TIMESTAMP_STR.to_string(),
             theme: crate::bitchx::theme::DEFAULT_THEME.to_string(),
@@ -347,6 +363,8 @@ impl Vars {
             log: c.log.unwrap_or(d.log),
             log_dir: c.log_dir.clone().filter(|s| valid_log_dir(s)).unwrap_or(d.log_dir),
             notify: c.notify.unwrap_or(d.notify),
+            send_receipts: c.send_receipts.unwrap_or(d.send_receipts),
+            send_typing: c.send_typing.unwrap_or(d.send_typing),
             timestamp: c.timestamp.unwrap_or(d.timestamp),
             timestamp_string: c.timestamp_string.clone().unwrap_or(d.timestamp_string),
             theme: c.theme.clone().filter(|s| !s.is_empty()).unwrap_or(d.theme),
@@ -370,6 +388,8 @@ impl Vars {
             "LOG" => Some(if self.log { "ON" } else { "OFF" }.to_string()),
             "LOG_DIR" => Some(self.log_dir.clone()).filter(|s| !s.is_empty()),
             "NOTIFY" => Some(if self.notify { "ON" } else { "OFF" }.to_string()),
+            "SEND_RECEIPTS" => Some(if self.send_receipts { "ON" } else { "OFF" }.to_string()),
+            "SEND_TYPING" => Some(if self.send_typing { "ON" } else { "OFF" }.to_string()),
             "TIMESTAMP" => Some(if self.timestamp { "ON" } else { "OFF" }.to_string()),
             "TIMESTAMP_STRING" => Some(self.timestamp_string.clone()).filter(|s| !s.is_empty()),
             _ => None,
@@ -428,6 +448,14 @@ impl Vars {
             "NOTIFY" => {
                 self.notify =
                     boolean(value, self.notify).ok_or("Value must be either ON, OFF, or TOGGLE")?;
+            },
+            "SEND_RECEIPTS" => {
+                self.send_receipts = boolean(value, self.send_receipts)
+                    .ok_or("Value must be either ON, OFF, or TOGGLE")?;
+            },
+            "SEND_TYPING" => {
+                self.send_typing = boolean(value, self.send_typing)
+                    .ok_or("Value must be either ON, OFF, or TOGGLE")?;
             },
             "AWAY_MSG" => self.away_msg = value.to_string(),
             "AWAY_NICK" => {
@@ -507,6 +535,8 @@ impl Vars {
         bx.insert("log".into(), Value::Boolean(self.log));
         bx.insert("log_dir".into(), Value::String(self.log_dir.clone()));
         bx.insert("notify".into(), Value::Boolean(self.notify));
+        bx.insert("send_receipts".into(), Value::Boolean(self.send_receipts));
+        bx.insert("send_typing".into(), Value::Boolean(self.send_typing));
         // F-07: never persist the debug switches; drop stale ones
         bx.remove("debug");
         bx.insert("debug_filter".into(), Value::String(self.debug_filter.clone()));
@@ -654,6 +684,8 @@ mod tests {
             log: true,
             log_dir: "~/irclogs".into(),
             notify: true,
+            send_receipts: false,
+            send_typing: false,
             theme: "gruvbox-dark".into(),
         };
         v.persist(&path).unwrap();
@@ -748,6 +780,33 @@ mod tests {
         };
         assert_eq!(Vars::from_config(&c).away_nick_orig, None);
     }
+    #[test]
+    fn test_send_typing_and_receipts_vars() {
+        let v = Vars::default();
+        assert!(v.send_typing && v.send_receipts, "both default to ON");
+        assert_eq!(v.get("SEND_TYPING").as_deref(), Some("ON"));
+        assert_eq!(v.get("SEND_RECEIPTS").as_deref(), Some("ON"));
+        assert_eq!(lookup("send_t"), Ok("SEND_TYPING"));
+        assert_eq!(lookup("send_r"), Ok("SEND_RECEIPTS"));
+        assert_eq!(lookup("send"), Err("SEND is ambiguous".into()));
+        let mut v = Vars::default();
+        v.set("SEND_TYPING", "off").unwrap();
+        v.set("SEND_RECEIPTS", "OFF").unwrap();
+        assert_eq!(v.get("SEND_TYPING").as_deref(), Some("OFF"));
+        assert_eq!(v.get("SEND_RECEIPTS").as_deref(), Some("OFF"));
+        v.set("SEND_TYPING", "toggle").unwrap();
+        assert!(v.send_typing);
+        assert!(v.set("SEND_RECEIPTS", "maybe").is_err());
+        assert!(!v.send_receipts, "a bad value keeps the old one");
+        let c = BitchxConfig {
+            send_typing: Some(false),
+            send_receipts: Some(false),
+            ..Default::default()
+        };
+        let v = Vars::from_config(&c);
+        assert!(!v.send_typing && !v.send_receipts, "read from the file");
+    }
+
     #[test]
     fn test_debug_filter_parsing() {
         assert_eq!(parse_debug_filter(""), Ok("all".into()));
