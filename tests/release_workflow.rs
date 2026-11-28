@@ -102,7 +102,7 @@ fn attestations_only_for_v_tags() {
 fn assert_strict(doc: &str, text: &str) {
     let mut found = 0;
     // a command spans lines joined with `\`
-    let joined = text.replace("\\\n", " ");
+    let joined = text.replace("\r\n", "\n").replace("\\\n", " ");
     for line in joined.lines() {
         if let Some(pos) = line.find("gh attestation verify") {
             let cmd = &line[pos..];
