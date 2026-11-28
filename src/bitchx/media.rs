@@ -353,23 +353,15 @@ mod tests {
     #[test]
     fn test_download_dir() {
         let home = Some(PathBuf::from("/home/u"));
-        assert_eq!(
-            download_dir(None, home.clone()),
-            Some(PathBuf::from("/home/u/Downloads/iambitchx"))
-        );
-        assert_eq!(
-            download_dir(Some("/data/dl".into()), home.clone()),
-            Some(PathBuf::from("/data/dl"))
-        );
+        let fallback = Some(PathBuf::from("/home/u").join("Downloads").join("iambitchx"));
+        // an absolute path on every platform (`/data/dl` is not absolute on Windows)
+        let abs = std::env::temp_dir().join("dl");
+        assert!(abs.is_absolute());
+        assert_eq!(download_dir(None, home.clone()), fallback);
+        assert_eq!(download_dir(Some(abs.clone().into_os_string()), home.clone()), Some(abs));
         // relative / empty XDG values are ignored (XDG spec)
-        assert_eq!(
-            download_dir(Some("rel".into()), home.clone()),
-            Some(PathBuf::from("/home/u/Downloads/iambitchx"))
-        );
-        assert_eq!(
-            download_dir(Some("".into()), home),
-            Some(PathBuf::from("/home/u/Downloads/iambitchx"))
-        );
+        assert_eq!(download_dir(Some("rel".into()), home.clone()), fallback);
+        assert_eq!(download_dir(Some("".into()), home), fallback);
         assert_eq!(download_dir(None, None), None);
     }
 
