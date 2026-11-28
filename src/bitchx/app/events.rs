@@ -281,6 +281,17 @@ fn clean_event(ev: MxEvent) -> MxEvent {
             user,
             update: VerifyUpdate::Cancelled(one_line(&r)),
         },
+        // The cancel code is the peer's (custom codes are any string).
+        MxEvent::Verify {
+            user,
+            update: VerifyUpdate::PeerCancelled { code, reason },
+        } => MxEvent::Verify {
+            user,
+            update: VerifyUpdate::PeerCancelled {
+                code: crate::bitchx::text::terminal_text(&code),
+                reason: crate::bitchx::text::terminal_text(&reason),
+            },
+        },
         MxEvent::Verify { user, update: VerifyUpdate::Emoji(e) } => {
             let e = e.into_iter().map(|(a, b)| (one_line(&a), one_line(&b))).collect();
             MxEvent::Verify { user, update: VerifyUpdate::Emoji(e) }

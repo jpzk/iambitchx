@@ -103,6 +103,20 @@ for that.
 - `/join` prints `Joining #x...`. The "synched" line and NAMES wait for
   the first sync that has members, so there is no empty `[Users(0/0)]`.
 
+### Fixed
+
+- **Emoji verification start glare.** When we sent `/verify start` and both
+  sides started emoji (SAS) at once, the spec lets the smaller user id win;
+  if that was the peer, their SAS ran on our request but waited silently for
+  a `/verify accept` until the peer timed out. A SAS the peer starts on a
+  request WE sent is now accepted for us (sending the request was the
+  consent) and the emoji are shown; confirm / mismatch stay manual.
+- A SAS the peer starts on THEIR request still needs `/verify accept`, and
+  now says so: `iamBitchX: NICK started emoji verification -- /verify accept
+  @user:server to compare emoji`; bare `/verify` lists it with the command.
+- A peer cancel shows its code and reason, e.g. `NICK cancelled emoji
+  verification (m.user: The user cancelled the verification.)`.
+
 ## [0.1.2] — 2026-11-27
 
 First release after `v0.1.0`. `v0.1.1` was tagged but never released (its
