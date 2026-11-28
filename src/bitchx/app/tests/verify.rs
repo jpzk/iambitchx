@@ -179,7 +179,7 @@ fn test_f44_verification_keyed_by_flow() {
         (0..7).map(|i| (format!("e{i}"), format!("n{i}"))).collect();
     app.handle_mx(MxEvent::Verify {
         user: me2.clone(),
-        update: VerifyUpdate::Emoji(emojis),
+        update: VerifyUpdate::Emoji { pairs: emojis, block: "AB".into() },
     });
     assert!(app.verifications.iter().all(|v| v.ambiguous));
     assert_eq!(typed(&mut app, "/verify confirm armin flowA"), vec![]);
@@ -208,12 +208,17 @@ fn test_f44_verification_keyed_by_flow() {
     });
     assert!(app.verifications.is_empty());
     app.handle_mx(req("flowC", "DEVA"));
+    let pairs: Vec<(String, String)> = (0..7).map(|i| (format!("c{i}"), format!("n{i}"))).collect();
+    app.handle_mx(MxEvent::Verify {
+        user: me2.clone(),
+        update: VerifyUpdate::Emoji { pairs, block: "C".into() },
+    });
     assert_eq!(
         typed(&mut app, "/verify confirm armin"),
         vec![Effect::Verify {
             user: me2,
             flow_id: Some("flowC".into()),
-            action: VerifyAction::Confirm,
+            action: VerifyAction::Confirm { shown: "C".into() },
         }]
     );
 }
@@ -262,9 +267,16 @@ fn test_verify_dispatch() {
         }]
     };
     assert_eq!(typed(&mut app, "/verify accept armin"), fx(VerifyAction::Accept));
-    assert_eq!(typed(&mut app, "/verify confirm @armin:remote.tld"), fx(VerifyAction::Confirm));
-    assert_eq!(typed(&mut app, "/verify mismatch armin"), fx(VerifyAction::Mismatch));
+    // C3: no emoji shown yet: confirm / mismatch have nothing to answer.
+    for cmd in [
+        "/verify confirm @armin:remote.tld",
+        "/verify mismatch armin",
+    ] {
+        assert_eq!(typed(&mut app, cmd), vec![], "{cmd}");
+        assert!(matches!(last(&app), Line::Error(t) if t.contains("No emoji shown")), "{cmd}");
+    }
     assert_eq!(typed(&mut app, "/verify cancel armin"), fx(VerifyAction::Cancel));
+    app.verifications[0].state = "requested";
     assert!(matches!(
         &typed(&mut app, "/verify start armin")[0],
         Effect::Verify {
@@ -281,9 +293,15 @@ fn test_verify_dispatch() {
         (0..7).map(|i| (format!("e{i}"), format!("n{i}"))).collect();
     app.handle_mx(MxEvent::Verify {
         user: armin.clone(),
-        update: VerifyUpdate::Emoji(emojis),
+        update: VerifyUpdate::Emoji { pairs: emojis, block: "B1".into() },
     });
     assert_eq!(app.verifications[0].state, "emoji");
+    assert_eq!(
+        typed(&mut app, "/verify confirm @armin:remote.tld"),
+        fx(VerifyAction::Confirm { shown: "B1".into() })
+    );
+    assert_eq!(typed(&mut app, "/verify mismatch armin"), fx(VerifyAction::Mismatch));
+    app.verifications[0].state = "emoji";
     let sas = |w: &Window| w.lines.iter().filter(|l| matches!(l, Line::Sas { .. })).count();
     assert_eq!(sas(&app.windows[0]), 7);
     assert_eq!(sas(app.cur()), 7);
@@ -497,7 +515,7 @@ fn test_e4_flow_names_device_or_identity() {
     }));
     assert!(info(&app, "Verification request sent to @armin:remote.tld [device DEVX"));
     assert!(!info(&app, "IDENTITY"));
-    app.handle_mx(ev(VerifyUpdate::Emoji(emojis.clone())));
+    app.handle_mx(ev(VerifyUpdate::Emoji { pairs: emojis.clone(), block: "E".into() }));
     assert!(info(&app, "Verification with @armin:remote.tld (device DEVX): compare"));
     app.handle_mx(ev(VerifyUpdate::Done));
     assert_eq!(last(&app), Line::Info("@armin:remote.tld is now verified (device DEVX)".into()));
@@ -511,7 +529,7 @@ fn test_e4_flow_names_device_or_identity() {
         identity: true,
     }));
     assert!(info(&app, "[IDENTITY: verifies ALL their devices]"));
-    app.handle_mx(ev(VerifyUpdate::Emoji(emojis)));
+    app.handle_mx(ev(VerifyUpdate::Emoji { pairs: emojis, block: "E".into() }));
     assert!(info(&app, "(their cross-signing identity: ALL their devices): compare"));
     app.handle_mx(ev(VerifyUpdate::Done));
     assert_eq!(
@@ -547,14 +565,14 @@ fn test_glare_lost_on_our_request_needs_no_accept() {
     assert!(matches!(last(&app), Line::Info(t)
         if t.contains("on your request -- accepted") && !t.contains("/verify accept")));
     let emoji: Vec<(String, String)> = (0..7).map(|i| (format!("e{i}"), format!("n{i}"))).collect();
-    mx(&mut app, VerifyUpdate::Emoji(emoji));
+    mx(&mut app, VerifyUpdate::Emoji { pairs: emoji, block: "G".into() });
     assert_eq!(app.verifications[0].state, "emoji");
     assert_eq!(
         typed(&mut app, "/verify confirm armin"),
         vec![Effect::Verify {
             user: armin.clone(),
             flow_id: Some("flowG".into()),
-            action: VerifyAction::Confirm,
+            action: VerifyAction::Confirm { shown: "G".into() },
         }]
     );
 }
@@ -591,4 +609,88 @@ fn test_peer_cancel_shows_code() {
     );
     assert!(t.contains(": The user cancelled the verification."), "{t}");
     assert!(!t.contains('\x1b') && !t.contains('\n'), "{t:?}");
+}
+
+/// C3: `/verify confirm` answers the block of emoji on screen: refused
+/// before any emoji were rendered (requested / ready / accepted / offered),
+/// bound to the shown block once they are, and a later SAS state (a new SAS
+/// offered on the same flow) drops the binding again.
+#[test]
+fn test_c3_confirm_needs_shown_emoji_and_binds_block() {
+    let mut app = app();
+    let armin = owned_user_id!("@armin:remote.tld");
+    let mx = |app: &mut App, update| app.handle_mx(MxEvent::Verify { user: armin.clone(), update });
+    let refused = |app: &mut App| {
+        assert_eq!(typed(app, "/verify confirm armin"), vec![]);
+        assert!(matches!(last(app), Line::Error(t) if t.contains("No emoji shown")));
+    };
+    let confirm = |shown: &str| {
+        vec![Effect::Verify {
+            user: armin.clone(),
+            flow_id: Some("flowS".into()),
+            action: VerifyAction::Confirm { shown: shown.into() },
+        }]
+    };
+    mx(
+        &mut app,
+        VerifyUpdate::Requested {
+            flow_id: "flowS".into(),
+            device: None,
+            room_id: None,
+            we_started: true,
+            identity: true,
+        },
+    );
+    refused(&mut app);
+    mx(&mut app, VerifyUpdate::Ready);
+    refused(&mut app);
+    mx(&mut app, VerifyUpdate::SasAccepted);
+    refused(&mut app);
+    let pairs = |p: &str| (0..7).map(|i| (format!("{p}{i}"), format!("n{i}"))).collect();
+    mx(&mut app, VerifyUpdate::Emoji { pairs: pairs("a"), block: "BLOCK1".into() });
+    assert_eq!(typed(&mut app, "/verify confirm armin"), confirm("BLOCK1"));
+    // A different block on the same flow is announced and rebinds confirm.
+    mx(&mut app, VerifyUpdate::Emoji { pairs: pairs("b"), block: "BLOCK2".into() });
+    assert!(
+        app.windows[0]
+            .lines
+            .iter()
+            .any(|l| matches!(l, Line::Error(t) if t.contains("REPLACE the ones shown before")))
+    );
+    assert_eq!(typed(&mut app, "/verify confirm armin"), confirm("BLOCK2"));
+    // A new SAS offered on the flow: the old block no longer counts.
+    mx(&mut app, VerifyUpdate::SasOffered);
+    refused(&mut app);
+    assert_eq!(typed(&mut app, "/verify mismatch armin"), vec![]);
+}
+
+/// C1: the Matrix side cancelled a flow whose SAS the peer restarted after
+/// accept; the flow is gone and the user is told to start again.
+#[test]
+fn test_c1_restarted_flow_is_removed() {
+    let mut app = app();
+    let armin = owned_user_id!("@armin:remote.tld");
+    let mx = |app: &mut App, update| app.handle_mx(MxEvent::Verify { user: armin.clone(), update });
+    mx(
+        &mut app,
+        VerifyUpdate::Requested {
+            flow_id: "flowR".into(),
+            device: None,
+            room_id: None,
+            we_started: true,
+            identity: true,
+        },
+    );
+    let pairs = (0..7).map(|i| (format!("e{i}"), format!("n{i}"))).collect();
+    mx(&mut app, VerifyUpdate::Emoji { pairs, block: "B".into() });
+    mx(&mut app, VerifyUpdate::Restarted { flow_id: "flowR".into() });
+    assert!(app.verifications.is_empty());
+    assert_eq!(
+        last(&app),
+        Line::Error(format!(
+            "verification restarted by {} -- cancelled, /verify start again",
+            nick_of(&armin)
+        ))
+    );
+    assert_eq!(typed(&mut app, "/verify confirm armin"), vec![]);
 }

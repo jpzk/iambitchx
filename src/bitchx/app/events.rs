@@ -292,9 +292,10 @@ fn clean_event(ev: MxEvent) -> MxEvent {
                 reason: crate::bitchx::text::terminal_text(&reason),
             },
         },
-        MxEvent::Verify { user, update: VerifyUpdate::Emoji(e) } => {
-            let e = e.into_iter().map(|(a, b)| (one_line(&a), one_line(&b))).collect();
-            MxEvent::Verify { user, update: VerifyUpdate::Emoji(e) }
+        // C3: `block` stays raw: it is never shown, only handed back on confirm.
+        MxEvent::Verify { user, update: VerifyUpdate::Emoji { pairs, block } } => {
+            let pairs = pairs.into_iter().map(|(a, b)| (one_line(&a), one_line(&b))).collect();
+            MxEvent::Verify { user, update: VerifyUpdate::Emoji { pairs, block } }
         },
         // F-04: directory entries (alias, name, topic) are remote text too.
         MxEvent::List { server, search, entries } => MxEvent::List {
