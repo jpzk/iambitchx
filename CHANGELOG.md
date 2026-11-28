@@ -60,6 +60,11 @@ for that.
 - **Read receipts.** Opening or switching to a window sends `m.read` and the
   `m.fully_read` marker for its newest event. `/set SEND_RECEIPTS ON|OFF`
   (default ON).
+- **Replies, edits, deletions.** `/edit [N] text`, `/redact [N] [reason]`
+  and `/reply NICK text`. Incoming edits (`m.replace`) change the original
+  line in place, tagged `(edited)` (only from the original sender);
+  redactions show `* message deleted`; replies render as
+  `<nick> > orig: quote | text`.
 - **Channel creation.** `/create #x [-public] [-noencrypt]` creates `#x` on
   your own homeserver: invite-only and encrypted by default. `-public` uses
   the public preset and lists the room in the directory (still encrypted;

@@ -478,3 +478,28 @@ fn test_bitchx_ban_power_parse() {
     assert_eq!(parse("power bob"), Err(missing("power", "level")));
     assert_eq!(parse("power bob 5 6"), Err(invalid("power", "6")));
 }
+
+#[test]
+fn test_bitchx_edit_redact_reply() {
+    assert_eq!(ok("edit fixed typo"), BitchxCommand::Edit { n: 1, text: s("fixed typo") });
+    assert_eq!(ok("edit 2 fixed"), BitchxCommand::Edit { n: 2, text: s("fixed") });
+    // A lone number is the new text, not a count.
+    assert_eq!(ok("edit 2"), BitchxCommand::Edit { n: 1, text: s("2") });
+    // Out of range counts are text too.
+    assert_eq!(ok("edit 0 zero"), BitchxCommand::Edit { n: 1, text: s("0 zero") });
+    assert_eq!(parse("edit"), Err(missing("edit", "text")));
+    assert_eq!(ok("redact"), BitchxCommand::Redact { n: 1, reason: None });
+    assert_eq!(ok("redact 3"), BitchxCommand::Redact { n: 3, reason: None });
+    assert_eq!(ok("redact 2 oops"), BitchxCommand::Redact { n: 2, reason: Some(s("oops")) });
+    assert_eq!(
+        ok("redact wrong room"),
+        BitchxCommand::Redact { n: 1, reason: Some(s("wrong room")) }
+    );
+    assert_eq!(
+        ok("reply bob sure thing"),
+        BitchxCommand::Reply { target: s("bob"), text: s("sure thing") }
+    );
+    assert_eq!(parse("reply bob"), Err(missing("reply", "text")));
+    assert_eq!(parse("reply"), Err(missing("reply", "nick")));
+    assert_eq!(ok("EDIT x"), BitchxCommand::Edit { n: 1, text: s("x") });
+}

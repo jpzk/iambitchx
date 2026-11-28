@@ -31,6 +31,7 @@ mod keys;
 mod logging;
 mod logo;
 mod react;
+mod relations;
 mod state;
 mod theme;
 mod verify;
@@ -174,6 +175,7 @@ impl App {
         let ts = now_ms();
         self.windows[0].lines.splice(start..end, lines.iter().cloned());
         self.windows[0].times.splice(start..end, vec![ts; lines.len()]);
+        self.windows[0].eids.splice(start..end, vec![None; lines.len()]);
         // The header names the logo, so it has to follow.
         if let Some(line) = self.windows[0].lines.get_mut(3) {
             *line = header_line(want);
@@ -804,6 +806,9 @@ impl App {
                     .into_iter()
                     .collect()
             },
+            BitchxCommand::Edit { n, text } => self.edit_cmd(n, text),
+            BitchxCommand::Redact { n, reason } => self.redact_cmd(n, reason),
+            BitchxCommand::Reply { target, text } => self.reply_cmd(&target, text),
             BitchxCommand::Op { target } => self.power(&target, 50),
             BitchxCommand::Deop { target } => self.power(&target, 0),
             BitchxCommand::Theme { name } => {
@@ -846,6 +851,10 @@ impl App {
                 self.info(
                     "/react <emoji|text> [N]: react to the last (or Nth-last) message; \
                      /set SEND_TYPING, SEND_RECEIPTS ON|OFF",
+                );
+                self.info(
+                    "/edit [N] text, /redact [N] [reason]: your last (or Nth-last) message here; \
+                     /reply NICK text: reply to NICK's last message",
                 );
                 self.info(
                     "/mode [+-imtob] [NICK]: i invite-only, m moderated, t topic lock, \

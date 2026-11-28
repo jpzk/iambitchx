@@ -189,6 +189,21 @@ pub(crate) enum BitchxCommand {
     Theme {
         name: Option<String>,
     },
+    /// `/edit [N] text`: replace our last (or Nth-last) message in the window.
+    Edit {
+        n: usize,
+        text: String,
+    },
+    /// `/redact [N] [reason]`: delete our last (or Nth-last) message.
+    Redact {
+        n: usize,
+        reason: Option<String>,
+    },
+    /// `/reply NICK text`: a rich reply to NICK's last message in the window.
+    Reply {
+        target: String,
+        text: String,
+    },
 }
 
 /// `/verify` subcommands.
@@ -260,6 +275,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "ctcp",
     "deop",
     "devices",
+    "edit",
     "encrypt",
     "exit",
     "get",
@@ -291,6 +307,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "quit",
     "react",
     "recover",
+    "redact",
+    "reply",
     "set",
     "slap",
     "slaps",
@@ -334,6 +352,15 @@ fn split_word(s: &str) -> Option<(&str, &str)> {
 /// Whether a word is a `/alias add|del #x` subcommand (room alias).
 fn is_room_alias_sub(w: &str) -> bool {
     crate::bitchx::aliases::ROOM_ALIAS_SUBS.contains(&w.to_lowercase().as_str())
+}
+
+/// A `/edit` `/redact` message count: 1..=99.
+fn count(w: &str) -> Option<usize> {
+    w.parse::<usize>().ok().filter(|n| (1..=99).contains(n))
+}
+
+fn missing_arg(command: &'static str, argument: &'static str) -> BitchxError {
+    BitchxError::MissingArgument { command, argument }
 }
 
 /// Whether a token looks like a Matrix room reference (alias or ID).
@@ -669,6 +696,33 @@ pub(crate) fn parse(input: &str) -> Result<Option<BitchxCommand>, BitchxError> {
                     return Err(BitchxError::InvalidArgument { command: "power", argument: level });
                 },
             }
+        },
+        "edit" => {
+            let n = match (args.peek_word().and_then(count), split_word(args.rest).map(|(_, r)| r))
+            {
+                (Some(n), Some(r)) if !r.trim().is_empty() => {
+                    args.word();
+                    n
+                },
+                _ => 1,
+            };
+            let text = args.rest().ok_or(missing_arg("edit", "text"))?;
+            BitchxCommand::Edit { n, text }
+        },
+        "redact" => {
+            let n = match args.peek_word().and_then(count) {
+                Some(n) => {
+                    args.word();
+                    n
+                },
+                None => 1,
+            };
+            BitchxCommand::Redact { n, reason: args.rest() }
+        },
+        "reply" => {
+            let target = args.required_word("nick")?;
+            let text = args.rest().ok_or(missing_arg("reply", "text"))?;
+            BitchxCommand::Reply { target, text }
         },
         "kick" => {
             let target = args.required_word("target")?;

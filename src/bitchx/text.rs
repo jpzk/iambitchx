@@ -184,6 +184,28 @@ pub(crate) fn clean_line(line: Line) -> Line {
             },
         },
         l @ Line::WhoisRule => l,
+        Line::Reply { nick, own, to, quote, text } => Line::Reply {
+            nick: o(nick),
+            own,
+            to: o(to),
+            quote: o(quote),
+            text: body(&text),
+        },
+        Line::Edited(l) => Line::Edited(Box::new(clean_line(*l))),
+        Line::Deleted { nick, own, reason } => {
+            Line::Deleted { nick: o(nick), own, reason: opt(reason) }
+        },
+        Line::By { mxid, line } => Line::By { mxid: o(mxid), line: Box::new(clean_line(*line)) },
+        Line::Edit { target, mxid, text } => Line::Edit {
+            target: o(target),
+            mxid: o(mxid),
+            text: body(&text),
+        },
+        Line::Redact { target, mxid, reason } => Line::Redact {
+            target: o(target),
+            mxid: o(mxid),
+            reason: opt(reason),
+        },
     }
 }
 

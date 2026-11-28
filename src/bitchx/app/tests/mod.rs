@@ -120,6 +120,7 @@ mod logo;
 mod media;
 mod presence;
 mod react;
+mod relations;
 mod security;
 mod vars;
 mod verify;

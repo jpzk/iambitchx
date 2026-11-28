@@ -465,6 +465,37 @@ and the fully-read marker
 for its newest event.
 Default ON.
 .El
+.Sh "REPLY, EDIT AND REDACT COMMANDS"
+Matrix relations in the BitchX frontend, IRC-style.
+They act on messages in the current window.
+.Bl -tag -width Ds
+.It Sy "/edit [N] text"
+Replace your last message (or your
+.Sy N Ns th-last ,
+1 to 99) with
+.Sy text
+.Pq Sy m.replace .
+A lone number is taken as the new text.
+.It Sy "/redact [N] [reason]"
+Delete your last (or
+.Sy N Ns th-last )
+message, with an optional reason.
+.It Sy "/reply NICK text"
+Reply
+.Pq Sy m.in_reply_to
+to the last message of
+.Sy NICK
+in the window.
+.El
+.Pp
+Incoming edits change the original line in place and tag it
+.Sy (edited) ;
+they are never shown as a second message, and only count when they come from the original sender.
+Redacted messages show as
+.Sy "<nick> * message deleted (reason)" ;
+a redaction counts from the sender or an op (power 50 or more).
+Replies show as
+.Sy "<nick> > orig: short quote | text" .
 
 .Sh "CHANNEL ADMIN COMMANDS"
 IRC-style channel administration in the BitchX frontend, mapped onto Matrix room state.
