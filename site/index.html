@@ -30,7 +30,7 @@ pre{font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace}
   "applicationCategory": "CommunicationApplication",
   "operatingSystem": "Linux, macOS, Windows",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
-  "softwareVersion": "0.1.0",
+  "softwareVersion": "0.1.3",
   "url": "https://jpzk.github.io/iambitchx/",
   "codeRepository": "https://github.com/jpzk/iambitchx",
   "downloadUrl": "https://github.com/jpzk/iambitchx/releases",
@@ -38,7 +38,7 @@ pre{font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace}
   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "featureList": [
     "End-to-end encryption (Olm/Megolm via matrix-rust-sdk)",
-    "SAS emoji verification",
+    "SAS emoji verification, also when both sides start at once",
     "Cross-signing and key backup, /recover from secure backup",
     "Rooms as channels, DMs via /msg and /query",
     "Public room directory via /list",
@@ -46,6 +46,11 @@ pre{font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace}
     "/ignore and /unignore via the Matrix account ignore list",
     "Presence and /away",
     "Reactions (/react), typing notices in the status bar, read receipts",
+    "Edits, replies and redactions: /edit, /reply, /redact",
+    "Media upload and download: /upload, /get",
+    "User aliases and key binds: /alias, /bind",
+    "/lastlog scrollback search and irssi-style logs to file (/set LOG)",
+    "Highlights (/set HILIGHT, BEEP) and desktop notifications (/set NOTIFY)",
     "Password login",
     "SSO login",
     "OAuth 2.0 (next-gen auth, MSC3861) login",
@@ -94,7 +99,7 @@ href="https://github.com/jpzk/iambitchx/blob/main/NOTICE"
 ──[ status window ]─────────────────────────────────────────────────
 
 iamBitchX - Matrix client in the style of BitchX by panasync
-Version (iambitchx-0.1.0) -- based on iamb by Ulyssa
+Version (iamBitchX v0.1.3) -- based on iamb by Ulyssa
 Using terminal type [vt100] (original bitchx logo, acidjazz)
 
                                                                ,
@@ -125,7 +130,7 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
     /kick /op /deop /mode /away /nick /set /window /encrypt /verify
     /trust /devices /recover /create /alias /publish /ban /unban
     /kickban /power /ignore /unignore /bind /get /upload
-    /edit /redact /reply
+    /edit /redact /reply /react /lastlog /slap /mircslap
 
   ▌ Matrix, properly
     end-to-end encryption, SAS emoji verification, device keys,
@@ -144,6 +149,9 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
     /encrypt turns it on for a channel
   * SAS emoji verification: /verify start, accept, yes/no, cancel;
     incoming requests are offered, never auto-accepted
+  * emoji verification works when both sides start at once:
+    the peer's SAS on your own request shows the emoji right
+    away; confirm / mismatch stay manual
   * cross-signing and key backup enabled at login; /trust shows
     the status, /recover KEY imports secrets from secure backup
   * /devices [USER] lists devices and their keys
@@ -216,44 +224,51 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
 ──[ install ]───────────────────────────────────────────────────────
 
   every release ships for x86_64 linux (static musl), aarch64 linux,
-  x86_64 macOS and x86_64 windows. current: v0.1.0 -- check the
-  releases page for newer tags and swap the version below.
+  apple silicon + x86_64 macOS and x86_64 windows. current: v0.1.3
+  -- check the releases page for newer tags and swap the version.
 
   releases: <a
 href="https://github.com/jpzk/iambitchx/releases"
 >https://github.com/jpzk/iambitchx/releases</a>
 
   R=<a
-href="https://github.com/jpzk/iambitchx/releases/download/v0.1.0"
->https://github.com/jpzk/iambitchx/releases/download/v0.1.0</a>
+href="https://github.com/jpzk/iambitchx/releases/download/v0.1.3"
+>https://github.com/jpzk/iambitchx/releases/download/v0.1.3</a>
 
   ▌ deb  (debian, ubuntu; amd64 or arm64)
-    curl -LO $R/iambitchx_0.1.0-1_amd64.deb
-    sudo apt install ./iambitchx_0.1.0-1_amd64.deb
+    curl -LO $R/iambitchx_0.1.3-1_amd64.deb
+    sudo apt install ./iambitchx_0.1.3-1_amd64.deb
 
   ▌ rpm  (fedora, rhel, opensuse; x86_64 or aarch64)
-    curl -LO $R/iambitchx-0.1.0-1.x86_64.rpm
-    sudo dnf install ./iambitchx-0.1.0-1.x86_64.rpm
+    curl -LO $R/iambitchx-0.1.3-1.x86_64.rpm
+    sudo dnf install ./iambitchx-0.1.3-1.x86_64.rpm
 
   ▌ tarball  (binary + man pages + desktop files)
-    curl -LO $R/iambitchx-0.1.0-aarch64-unknown-linux-gnu.tar.gz
-    tar xzf iambitchx-0.1.0-aarch64-unknown-linux-gnu.tar.gz
+    curl -LO $R/iambitchx-0.1.3-aarch64-unknown-linux-gnu.tar.gz
+    tar xzf iambitchx-0.1.3-aarch64-unknown-linux-gnu.tar.gz
 
   ▌ musl  (static x86_64 linux, runs on any distro)
-    curl -LO $R/iambitchx-0.1.0-x86_64-unknown-linux-musl
-    chmod +x iambitchx-0.1.0-x86_64-unknown-linux-musl
-    ./iambitchx-0.1.0-x86_64-unknown-linux-musl
-    (also as iambitchx-0.1.0-x86_64-unknown-linux-musl.tar.gz)
+    curl -LO $R/iambitchx-0.1.3-x86_64-unknown-linux-musl
+    chmod +x iambitchx-0.1.3-x86_64-unknown-linux-musl
+    ./iambitchx-0.1.3-x86_64-unknown-linux-musl
+    (also as iambitchx-0.1.3-x86_64-unknown-linux-musl.tar.gz)
 
-  ▌ mac  (x86_64; runs under rosetta on apple silicon)
-    curl -LO $R/iambitchx-0.1.0-x86_64-apple-darwin
-    chmod +x iambitchx-0.1.0-x86_64-apple-darwin
+  ▌ mac  (apple silicon, M1 and later)
+    curl -LO $R/iambitchx-0.1.3-aarch64-apple-darwin
+    chmod +x iambitchx-0.1.3-aarch64-apple-darwin
     xattr -d com.apple.quarantine \
-      iambitchx-0.1.0-x86_64-apple-darwin
-    (also as iambitchx-0.1.0-x86_64-apple-darwin.tar.gz)
+      iambitchx-0.1.3-aarch64-apple-darwin
+    (also as iambitchx-0.1.3-aarch64-apple-darwin.tar.gz)
+
+  ▌ mac  (intel x86_64)
+    curl -LO $R/iambitchx-0.1.3-x86_64-apple-darwin
+    chmod +x iambitchx-0.1.3-x86_64-apple-darwin
+    xattr -d com.apple.quarantine \
+      iambitchx-0.1.3-x86_64-apple-darwin
+    (also as iambitchx-0.1.3-x86_64-apple-darwin.tar.gz)
 
   ▌ windows  (x86_64)
-    download iambitchx-0.1.0-x86_64-pc-windows-msvc.exe
+    download iambitchx-0.1.3-x86_64-pc-windows-msvc.exe
     (or the .tar.gz) from the releases page and run it in
     windows terminal.
 
@@ -273,20 +288,32 @@ href="https://github.com/jpzk/iambitchx/releases/download/v0.1.0"
     sha256sum -c --ignore-missing SHA256SUMS
     (macOS: shasum -a 256 -c --ignore-missing SHA256SUMS)
 
+  ▌ signature -- SHA256SUMS is signed by the maintainer's GPG key:
+    curl -LO $R/SHA256SUMS.asc
+    curl -fsS <a
+href="https://github.com/jpzk.gpg"
+>https://github.com/jpzk.gpg</a> | gpg --import
+    gpg --verify SHA256SUMS.asc SHA256SUMS
+    expect "Good signature" from key fingerprint
+      A6E6 9ED6 BC47 79F3 2817  2148 4CC1 AFDE 15B6 4EA3
+    check the fingerprint, not just the name. the signature
+    covers SHA256SUMS and SHA256SUMS covers every file, so a good
+    signature plus a passing checksum means the maintainer's files.
+
   ▌ provenance -- proves the file was built by this repo's release
     workflow from the tag (SLSA build provenance, signed via Sigstore;
     needs the GitHub CLI, gh 2.49+). always pin workflow + tag ref,
     --repo alone accepts any build of the repo:
-    gh attestation verify iambitchx-0.1.0-x86_64-unknown-linux-musl \
+    gh attestation verify iambitchx-0.1.3-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
       --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
-      --source-ref refs/tags/v0.1.0
+      --source-ref refs/tags/v0.1.3
 
   ▌ SBOM attestation (CycloneDX, x86_64 linux binary and tgz):
-    gh attestation verify iambitchx-0.1.0-x86_64-unknown-linux-musl \
+    gh attestation verify iambitchx-0.1.3-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
       --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
-      --source-ref refs/tags/v0.1.0 \
+      --source-ref refs/tags/v0.1.3 \
       --predicate-type <a
 href="https://cyclonedx.org/bom"
 >https://cyclonedx.org/bom</a>
