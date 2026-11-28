@@ -63,8 +63,15 @@ Every release ships with:
 
 - `SHA256SUMS`: check downloaded artifacts with
   `sha256sum -c SHA256SUMS --ignore-missing`
-- GitHub build provenance attestations: verify an artifact with
-  `gh attestation verify <artifact> --repo jpzk/iambitchx`
+- GitHub build provenance attestations (minted only for `vX.Y.Z` tags on
+  `main`): verify an artifact, pinning the release workflow and the tag:
+
+      gh attestation verify <artifact> --repo jpzk/iambitchx \
+        --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
+        --source-ref refs/tags/vX.Y.Z
+
+  Do not drop `--signer-workflow` / `--source-ref`: without them any build
+  of this repo would pass.
 - a CycloneDX SBOM listing the dependencies the binary was built from
 
 If a release artifact fails verification, do not run it, and report it as

@@ -273,12 +273,9 @@ href="https://github.com/jpzk/iambitchx/releases/download/v0.1.0"
     (macOS: shasum -a 256 -c --ignore-missing SHA256SUMS)
 
   ▌ provenance -- proves the file was built by this repo's release
-    workflow (SLSA build provenance, signed via Sigstore; needs the
-    GitHub CLI, gh 2.49+):
-    gh attestation verify iambitchx-0.1.0-x86_64-unknown-linux-musl \
-      --repo jpzk/iambitchx
-
-  ▌ stricter -- pin the workflow and the tag ref:
+    workflow from the tag (SLSA build provenance, signed via Sigstore;
+    needs the GitHub CLI, gh 2.49+). always pin workflow + tag ref,
+    --repo alone accepts any build of the repo:
     gh attestation verify iambitchx-0.1.0-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
       --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
@@ -287,6 +284,8 @@ href="https://github.com/jpzk/iambitchx/releases/download/v0.1.0"
   ▌ SBOM attestation (CycloneDX, x86_64 linux binary and tgz):
     gh attestation verify iambitchx-0.1.0-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
+      --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
+      --source-ref refs/tags/v0.1.0 \
       --predicate-type <a
 href="https://cyclonedx.org/bom"
 >https://cyclonedx.org/bom</a>

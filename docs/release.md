@@ -12,11 +12,12 @@ Or via the REST API:
       https://api.github.com/repos/jpzk/iambitchx/actions/workflows/release.yml/dispatches \
       -d '{"ref":"main","inputs":{"dry_run":"true"}}'
 
-It runs build (all targets) + SBOM + checksums + attestations and leaves
-everything as workflow artifacts (`release-dist` holds the attested set).
-Files are named `dev-<commit sha>` instead of a version. The publish job is
-skipped. Attestations ARE created (they are bound to file digests, not to a
-release), so `gh attestation verify` works on the dry-run artifacts too.
+It runs the gate + build (all targets) + SBOM + checksums and leaves
+everything as workflow artifacts (`release-dist`). Files are named
+`dev-<commit sha>` instead of a version. The publish job is skipped.
+No attestations are minted on a branch run (audit #2 SUP2-01): only a
+`refs/tags/v*` ref gets provenance, so a dry-run file never passes
+`gh attestation verify`.
 
 ## Cut a release
 
@@ -27,8 +28,12 @@ release), so `gh attestation verify` works on the dry-run artifacts too.
        git tag -s vX.Y.Z -m vX.Y.Z
        git push origin vX.Y.Z
 
-3. the tag push runs release.yml: build → sbom → attest → publish. publish
-   creates a DRAFT release `vX.Y.Z` and uploads the assets.
+3. the tag push runs release.yml: gate → build → sbom → attest → publish.
+   The gate job (`.github/workflows/release-gate.sh`, audit #2 SUP2-03 + R4)
+   fails the whole run unless the tagged commit is on `origin/main`
+   (`git merge-base --is-ancestor $GITHUB_SHA origin/main`) and the tag is
+   exactly `v` + the Cargo.toml `version`. publish creates a DRAFT release
+   `vX.Y.Z` and uploads the assets.
 4. review the draft (assets, SHA256SUMS, notes), then publish it.
 
 ## Release assets
@@ -57,12 +62,8 @@ Checksums (download SHA256SUMS next to the files):
     sha256sum -c --ignore-missing SHA256SUMS
 
 Provenance — proves the file was built by this repo's release workflow
-(needs the GitHub CLI, `gh` 2.49+):
-
-    gh attestation verify iambitchx-X.Y.Z-x86_64-unknown-linux-musl \
-      --repo jpzk/iambitchx
-
-Stricter: pin the workflow and the tag ref:
+from the tag `vX.Y.Z` (needs the GitHub CLI, `gh` 2.49+). Always pin the
+workflow and the tag ref; `--repo` alone accepts any build of the repo:
 
     gh attestation verify iambitchx-X.Y.Z-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
@@ -72,7 +73,10 @@ Stricter: pin the workflow and the tag ref:
 SBOM attestation (x86_64 linux binary / tgz):
 
     gh attestation verify iambitchx-X.Y.Z-x86_64-unknown-linux-musl \
-      --repo jpzk/iambitchx --predicate-type https://cyclonedx.org/bom
+      --repo jpzk/iambitchx \
+      --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
+      --source-ref refs/tags/vX.Y.Z \
+      --predicate-type https://cyclonedx.org/bom
 
 Without gh, the raw bundles are at
 `https://api.github.com/repos/jpzk/iambitchx/attestations/sha256:<digest>`.

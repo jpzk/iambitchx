@@ -4,13 +4,15 @@ on:
   push:
     tags:
       - "v*.*.*"
-  # Manual run: proves build + SBOM + attestations without a tag.
+  # Manual run: proves build + SBOM + checksums without a tag. Attestations
+  # are minted only on a v* tag ref (SUP2-01), so a dry-run file never
+  # verifies as a release.
   # dry_run=true (default) skips the publish job; publish also only ever
   # runs on a v* tag ref, so a dispatch on a branch never creates a release.
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build, SBOM and attest only; skip publishing to a release"
+        description: "Build, SBOM and checksums only (no attestations without a v* tag); skip publishing"
         type: boolean
         default: true
 
@@ -30,7 +32,24 @@ defaults:
     shell: bash
 
 jobs:
+  gate:
+    name: Release gate (tag on main, tag == crate version)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        # full history: the ancestor check walks main
+        fetch-depth: 0
+    - name: 'Gate: tagged commit on origin/main, tag == v + Cargo.toml version'
+      # SUP2-03 + R4; a branch dry run passes (never attested, never published)
+      run: .github/workflows/release-gate.sh
+
   build:
+    needs: [gate]
     strategy:
       matrix:
         platform: [ubuntu-latest, windows-latest, macos-latest]
@@ -146,6 +165,7 @@ jobs:
 
   sbom:
     name: SBOM + vulnerability report
+    needs: [gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,9 +200,10 @@ jobs:
 
   attest:
     name: Checksums + attestations
-    needs: [build, sbom]
-    # attest whatever was produced even if one build target failed
-    if: ${{ !cancelled() }}
+    needs: [gate, build, sbom]
+    # attest whatever was produced even if one build target failed,
+    # but never past a failed gate
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
     # the ONLY job that may mint an OIDC token / write attestations
     permissions:
@@ -207,10 +228,14 @@ jobs:
         cat dist/SHA256SUMS
         { echo "cdx=$cdx"; echo "bin=$bin"; echo "tgz=$tgz"; } >> "$GITHUB_OUTPUT"
     - name: 'Attest: SLSA build provenance (every release file)'
+      # SUP2-01: provenance only for v* tag refs, never for a dispatch dry run
+      if: ${{ github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-path: dist/*
     - name: 'Attest: CycloneDX SBOM -> x86_64 linux binary + tgz'
+      # SUP2-01: provenance only for v* tag refs, never for a dispatch dry run
+      if: ${{ github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
       uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
       with:
         subject-path: |
@@ -226,10 +251,11 @@ jobs:
 
   publish:
     name: Upload assets to release
-    needs: [attest]
+    needs: [gate, attest]
     # only on a v* tag, never on a dispatch with dry_run=true
     if: >-
-      ${{ !cancelled() && needs.attest.result == 'success'
+      ${{ !cancelled() && needs.gate.result == 'success'
+      && needs.attest.result == 'success'
       && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
       && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-latest
