@@ -167,6 +167,16 @@ More: [docs/bitchx-frontend.md](docs/bitchx-frontend.md),
 
 Found a vulnerability? Please report it privately, see [SECURITY.md](SECURITY.md).
 
+Verify a release download (GitHub CLI 2.49+), pinning the release workflow
+and the tag, see [docs/release.md](docs/release.md):
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify <file> --repo jpzk/iambitchx \
+  --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
 ## Credits & license
 
 - **Shoutout to [iamb.chat](https://iamb.chat) and to Ulyssa.** iamBitchX is a

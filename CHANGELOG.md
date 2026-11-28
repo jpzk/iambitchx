@@ -18,6 +18,16 @@ for that.
 
 ### Security
 
+- **SUP2-03 + R4: releases only from main, tag == crate version.** A new
+  first `gate` job in release.yml fails the run unless the tagged commit is
+  an ancestor of `origin/main` and the tag is exactly `v` + the Cargo.toml
+  version; build, SBOM, attest and publish all need it.
+- **SUP2-01: no attestations for dry runs.** Provenance and SBOM
+  attestations are minted only on `refs/tags/v*`, not on a
+  `workflow_dispatch` from a branch. The documented verify command (README,
+  SECURITY.md, docs/release.md, site) now always pins
+  `--signer-workflow jpzk/iambitchx/.github/workflows/release.yml` and
+  `--source-ref refs/tags/vX.Y.Z`.
 - **M-04: DM windows need the right peer.** A room only opens as a
   `/query` window if it has at most two members and the query peer is
   joined or invited. A two-member room with another user (or a peer that
