@@ -177,3 +177,40 @@ fn test_log_without_dir_reports() {
     );
     app.flush_log();
 }
+
+/// `/lastlog -clear` keeps event ids aligned with lines: an edit after it
+/// still changes its own message, not a neighbour.
+#[test]
+fn test_lastlog_clear_keeps_edits_on_the_right_line() {
+    let mut app = app();
+    app.handle_key(alt('2'));
+    let feed = |app: &mut App, id: &str, line: Line| {
+        app.handle_mx(MxEvent::Lines {
+            room_id: OwnedRoomId::try_from("!a:example.org").unwrap(),
+            lines: vec![(Some(id.into()), Some(ts(9, 1)), line)],
+            backfill: false,
+        });
+    };
+    let bob = |text: &str| Line::By {
+        mxid: "@bob:example.org".into(),
+        line: Box::new(Line::Public { nick: "bob".into(), own: false, text: text.into() }),
+    };
+    feed(&mut app, "$1", bob("probe wrld"));
+    typed(&mut app, "/lastlog probe");
+    feed(&mut app, "$2", bob("probe2 wrld"));
+    typed(&mut app, "/lastlog -clear");
+    assert_eq!(app.cur().lines.len(), app.cur().eids.len());
+    feed(
+        &mut app,
+        "$3",
+        Line::Edit {
+            target: "$2".into(),
+            mxid: "@bob:example.org".into(),
+            text: "probe2 world".into(),
+        },
+    );
+    let texts: Vec<_> = app.cur().lines.iter().filter_map(|l| l.msg_text()).collect();
+    assert!(texts.contains(&"probe wrld"), "{texts:?}");
+    assert!(texts.contains(&"probe2 world"), "{texts:?}");
+    assert!(!texts.contains(&"probe2 wrld"), "{texts:?}");
+}

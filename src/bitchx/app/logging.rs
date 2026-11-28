@@ -24,14 +24,19 @@ impl App {
 
     /// `/lastlog -clear`: remove all `/lastlog` output from the current window.
     pub(super) fn lastlog_clear(&mut self) {
+        // lines, times and eids are parallel: filter them together, or edits,
+        // redactions and replies land on the wrong line.
         let win = self.cur_mut();
-        let (lines, times): (Vec<Line>, Vec<i64>) = std::mem::take(&mut win.lines)
-            .into_iter()
-            .zip(std::mem::take(&mut win.times))
-            .filter(|(l, _)| !lastlog::is_output(l))
-            .unzip();
-        win.lines = lines;
-        win.times = times;
+        let lines = std::mem::take(&mut win.lines);
+        let times = std::mem::take(&mut win.times);
+        let eids = std::mem::take(&mut win.eids);
+        for ((line, ts), eid) in lines.into_iter().zip(times).zip(eids) {
+            if !lastlog::is_output(&line) {
+                win.lines.push(line);
+                win.times.push(ts);
+                win.eids.push(eid);
+            }
+        }
         win.scroll = 0;
     }
 
