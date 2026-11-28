@@ -217,6 +217,20 @@ pub(crate) fn snapshot() -> String {
     a.handle_key(alt('3'));
     dump_screen(&mut out, "query-away", &mut a, 80, 12);
 
+    // TUI2-1: wrapped rows hang under the body, never at column 0.
+    let mut a = app();
+    a.handle_key(alt('2'));
+    let body = format!("{} -:- bob is now verified (SAS)", " ".repeat(60));
+    a.handle_mx(MxEvent::Lines {
+        room_id: owned_room_id!("!a:example.org"),
+        lines: vec![
+            (None, Some(0), Line::Public { nick: s("armin"), own: false, text: body }),
+            (None, Some(0), Line::Info(format!("long {}", "info ".repeat(12)))),
+        ],
+        backfill: false,
+    });
+    dump_screen(&mut out, "wrap-hang", &mut a, 60, 12);
+
     // Each splash logo (the status window itself holds the pid and $TERM).
     for logo in [Logo::Original, Logo::Acid, Logo::None] {
         let _ = writeln!(out, "== logo {logo:?}");

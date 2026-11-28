@@ -252,3 +252,32 @@ fn test_m03_room_name_is_not_shown_as_own_alias() {
     app.handle_mx(MxEvent::Room(room("!real:example.org", "#rust2")));
     assert_eq!(app.windows.last().unwrap().channel(), Some("#rust2"));
 }
+
+/// TUI2-5: the F28 collision check keys on the localpart as DISPLAYED, so a
+/// zero-width (or other format char) look-alike collides with the real
+/// user and is qualified instead of rendering as a bare twin.
+#[test]
+fn test_f28_zero_width_lookalike_disambiguated() {
+    let _app = App::new(owned_user_id!("@carla:example.org"));
+    let p = |s: &str| matrix_sdk::ruma::UserId::parse(s).unwrap();
+    let real = p("@tui5alice:example.org");
+    let fake = p("@tui5ali\u{200B}ce:evil.org");
+    assert_eq!(nick_of(&real), "tui5alice");
+    assert_eq!(nick_of(&fake), "tui5alice@evil.org");
+    // Order does not matter: a fake seen first is qualified once the
+    // real one shows up.
+    let fake2 = p("@tui5b\u{2060}ob:evil.org");
+    assert_eq!(nick_of(&fake2), "tui5bob@evil.org");
+    assert_eq!(nick_of(&p("@tui5bob:example.org")), "tui5bob");
+    assert_eq!(nick_of(&fake2), "tui5bob@evil.org");
+    // Our own nick cannot be borrowed with an invisible char either.
+    assert_eq!(nick_of(&p("@ca\u{2060}rla:evil.org")), "carla@evil.org");
+    // Same-server invisible twin: `@server` alone would not separate them,
+    // but a localpart that loses characters on display is always qualified.
+    let twin = p("@tui5zed:z.org");
+    let ghost = p("@tui5z\u{200D}ed:z.org");
+    assert_eq!(nick_of(&twin), "tui5zed");
+    assert_eq!(nick_of(&ghost), "tui5zed@z.org");
+    // Nick lookup sees both as candidates (ambiguous, so refused).
+    assert_eq!(same_localpart("tui5alice").len(), 2);
+}

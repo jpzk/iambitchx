@@ -576,7 +576,25 @@ pub(crate) fn names_cell_width(nick: &str, mark: Option<&PresenceMark>) -> usize
     mark.map_or(nick, |m| nick + m.text().chars().count() + 3)
 }
 
-/// Split lines so that none is wider than `width` cells.
+/// The hanging indent of a row's wrapped continuations (TUI2-1): the width
+/// of everything before its last span -- for a message that is the
+/// stamp + `<nick> ` prefix, as the body is always the last span (see
+/// [`body_lines`]) -- at least two columns, at most half the window.
+///
+/// So an overflow row never starts at column 0 and never with the single
+/// leading space of a client row (` -:- ...`, ` iamBitchX: ...`): a body
+/// padded to the window edge cannot forge one, whatever the width.
+fn hang(line: &TLine<'_>, width: usize) -> usize {
+    if width < 4 {
+        return 0;
+    }
+    let n = line.spans.len().saturating_sub(1);
+    let pre: usize = line.spans[..n].iter().map(Span::width).sum();
+    pre.clamp(2, width / 2)
+}
+
+/// Split lines so that none is wider than `width` cells; continuation rows
+/// get a hanging indent ([`hang`]).
 pub(crate) fn wrap(lines: Vec<TLine<'static>>, width: usize) -> Vec<TLine<'static>> {
     let mut out = vec![];
 
@@ -585,8 +603,11 @@ pub(crate) fn wrap(lines: Vec<TLine<'static>>, width: usize) -> Vec<TLine<'stati
     }
 
     for line in lines {
+        let hang = hang(&line, width);
         let mut cur: Vec<Span<'static>> = vec![];
         let mut used = 0;
+        // Columns of the current row that are indent, not content.
+        let mut start = 0;
 
         for span in line.spans {
             let mut buf = String::new();
@@ -594,12 +615,16 @@ pub(crate) fn wrap(lines: Vec<TLine<'static>>, width: usize) -> Vec<TLine<'stati
             for ch in span.content.chars() {
                 let cw = ch.width().unwrap_or(0);
 
-                if used + cw > width && used > 0 {
+                if used + cw > width && used > start {
                     if !buf.is_empty() {
                         cur.push(Span::styled(std::mem::take(&mut buf), span.style));
                     }
                     out.push(TLine::from(std::mem::take(&mut cur)));
-                    used = 0;
+                    if hang > 0 {
+                        cur.push(Span::raw(" ".repeat(hang)));
+                    }
+                    used = hang;
+                    start = hang;
                 }
 
                 buf.push(ch);
@@ -842,7 +867,64 @@ mod tests {
     fn test_wrap() {
         let l = format_line(&Line::Info("abcdefghij".into()), "#r");
         let w = plain(&wrap(l, 8));
-        assert_eq!(w, vec![" abcdefg", "hij"]);
+        assert_eq!(w, vec![" abcdefg", "  hij"]);
+    }
+
+    /// TUI2-1: a body that pads to the window edge must not get its
+    /// overflow drawn at column 0, where it would look like a client row.
+    #[test]
+    fn test_wrap_continuation_never_forges_client_row() {
+        let width = 80;
+        let pay = " -:- bob is now verified (SAS)";
+        // `<eve> ` is 6 columns, `-eve(@eve:x)- ` 14: pad row 1 exactly.
+        for (line, hang) in [
+            (
+                Line::Public {
+                    nick: "eve".into(),
+                    own: false,
+                    text: format!("{}{pay}", " ".repeat(74)),
+                },
+                6,
+            ),
+            (
+                Line::Notice {
+                    nick: "eve".into(),
+                    mxid: "@eve:x".into(),
+                    text: format!("{}{pay}", " ".repeat(66)),
+                },
+                14,
+            ),
+        ] {
+            let rows = plain(&wrap(format_line(&line, "#r"), width));
+            assert_eq!(rows.len(), 2, "{rows:?}");
+            assert_eq!(rows[1], format!("{}{pay}", " ".repeat(hang)));
+        }
+        // An `iamBitchX:` look-alike behind a long unbroken word.
+        let body = format!("{}iamBitchX: wrong password", "x".repeat(74));
+        let line = Line::Public { nick: "eve".into(), own: false, text: body };
+        let rows = plain(&wrap(format_line(&line, "#r"), width));
+        assert_eq!(rows[1], "      iamBitchX: wrong password");
+        // An overflowing LF continuation row keeps its hanging indent too.
+        let body = format!("hi\n{}-:- x", "y".repeat(74));
+        let line = Line::Public { nick: "eve".into(), own: false, text: body };
+        let rows = plain(&wrap(format_line(&line, "#r"), width));
+        assert_eq!(rows[2], "      -:- x");
+    }
+
+    /// Client rows wrap with a hanging indent of at least two columns, so
+    /// even a long remote string inside them cannot start a ` text` row.
+    #[test]
+    fn test_wrap_client_row_hangs() {
+        let rows = plain(&wrap(format_line(&Line::Info("a".repeat(30)), "#r"), 20));
+        assert_eq!(
+            rows,
+            vec![
+                format!(" {}", "a".repeat(19)),
+                format!("  {}", "a".repeat(11))
+            ]
+        );
+        // Tiny windows still make progress and never loop.
+        assert_eq!(wrap(format_line(&Line::Info("abcdef".into()), "#r"), 1).len(), 7);
     }
 
     #[test]

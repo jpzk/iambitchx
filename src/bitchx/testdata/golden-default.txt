@@ -226,6 +226,19 @@
   9: <White/Blue/BOLD>" " <Cyan/Blue/NONE>"[" <White/Blue/BOLD>"09:24pm" <Cyan/Blue/NONE>"][" <White/Blue/BOLD>"@" <Gray/Blue/NONE>"carla" <Cyan/Blue/NONE>" (" <Green/Blue/BOLD>"zZzZ" <White/Blue/BOLD>" 0" <Cyan/Blue/NONE>")] [" <Gray/Blue/NONE>"#other" <Cyan/Blue/NONE>"]" <Gray/Blue/NONE>"                                            "
  10: <White/Blue/BOLD>" " <Cyan/Blue/NONE>"[" <LightRed/Blue/BOLD>"SYNC LOST" <Cyan/Blue/NONE>"] [" <Gray/Blue/NONE>"O" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"1" <Gray/Blue/NONE>" N" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"2" <Gray/Blue/NONE>" I" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"0" <Gray/Blue/NONE>" V" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"1" <Gray/Blue/NONE>" F" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"0" <Cyan/Blue/NONE>"]" <Gray/Blue/NONE>"                                  " <Cyan/Blue/NONE>"[U:a:S:b:h] "
  11: <Reset/Reset/NONE>"[#other] typed text                                                             "
+== screen wrap-hang 60x12
+  0: <Blue/Reset/BOLD>"<" <Reset/Reset/NONE>"armin" <Blue/Reset/BOLD>">" <Reset/Reset/NONE>"                                                     "
+  1: <Reset/Reset/NONE>"                 -:- bob is now verified (SAS)              "
+  2: <DarkGray/Reset/BOLD>" " <Reset/Reset/NONE>"long info info info info info info info info info info info"
+  3: <Reset/Reset/NONE>"   info                                                     "
+  4: <Reset/Reset/NONE>"                                                            "
+  5: <Reset/Reset/NONE>"                                                            "
+  6: <Reset/Reset/NONE>"                                                            "
+  7: <Reset/Reset/NONE>"                                                            "
+  8: <Reset/Reset/NONE>"                                                            "
+  9: <White/Blue/BOLD>" " <Cyan/Blue/NONE>"[" <White/Blue/BOLD>"09:24pm" <Cyan/Blue/NONE>"][" <White/Blue/BOLD>"@" <Gray/Blue/NONE>"carla" <Cyan/Blue/NONE>"] [" <Gray/Blue/NONE>"#room" <Cyan/Blue/NONE>"]" <Gray/Blue/NONE>"                                  "
+ 10: <White/Blue/BOLD>" " <Cyan/Blue/NONE>"[" <Gray/Blue/NONE>"Lag " <White/Blue/BOLD>"??" <Cyan/Blue/NONE>"] [" <Gray/Blue/NONE>"O" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"1" <Gray/Blue/NONE>" N" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"2" <Gray/Blue/NONE>" I" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"0" <Gray/Blue/NONE>" V" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"1" <Gray/Blue/NONE>" F" <Cyan/Blue/NONE>"/" <White/Blue/BOLD>"0" <Cyan/Blue/NONE>"]" <Gray/Blue/NONE>"                 " <Cyan/Blue/NONE>"[U:a:S:b:h] "
+ 11: <Reset/Reset/NONE>"[#room]                                                     "
 == logo Original
   line None/None/NONE/NONE: [None/None/NONE/NONE "            "] [Some(Magenta)/None/NONE/NONE "   "]
   line None/None/NONE/NONE: [None/None/NONE/NONE "    "] [Some(Magenta)/None/NONE/NONE "     ▄▄▄"] [None/None/NONE/NONE "                                 "] [Some(Magenta)/None/NONE/NONE "   "] [None/None/NONE/NONE "                            "] [Some(Blue)/None/NONE/NONE "  "]
