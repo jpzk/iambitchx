@@ -83,6 +83,13 @@ for that.
   `M-x` and `F1`..`F12`, `/bind -KEY`, bare `/bind` lists. Saved in
   `config.toml` under `[settings.bitchx.aliases]` / `[settings.bitchx.binds]`.
   Aliases cannot shadow built-in commands and nest at most 8 deep.
+- **Media (DCC-ish).** Media messages are numbered per window
+  (`[m.image #3] cat.png`). `/get [-o] [N|#N]` downloads the Nth-last (or
+  `#N`) media via the SDK (encrypted attachments decrypted) to
+  `$XDG_DOWNLOAD_DIR` or `~/Downloads/iambitchx/` with a sanitised name that
+  never overwrites (`-1`, `-2`); `-o` opens it, except types that run code.
+  `/upload PATH [caption]` sends a file (mime from the extension; refuses
+  directories, missing files and files over 100 MB).
 
 ### Changed
 

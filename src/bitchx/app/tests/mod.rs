@@ -117,6 +117,7 @@ mod commands;
 mod ignore;
 mod logging;
 mod logo;
+mod media;
 mod presence;
 mod react;
 mod security;
