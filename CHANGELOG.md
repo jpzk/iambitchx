@@ -16,6 +16,13 @@ for that.
 
 ## [Unreleased]
 
+### Changed
+
+- Site refreshed for v0.1.3: install and verify sections name the v0.1.3
+  assets (new Apple Silicon `aarch64-apple-darwin` mac build), the verify
+  section adds the maintainer GPG signature check (`SHA256SUMS.asc`), and
+  the feature lists (page, JSON-LD, `llms.txt`) cover the 0.1.3 additions.
+
 ## [0.1.3] — 2026-11-28
 
 ### Security
