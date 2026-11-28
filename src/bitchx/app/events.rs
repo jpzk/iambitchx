@@ -40,6 +40,7 @@ impl App {
                 let mut lines: Vec<_> = lines
                     .into_iter()
                     .map(|(id, ts, l)| {
+                        let l = win.take_sender(id.as_deref(), l);
                         let l = win.number_media(id.as_deref(), l, &mut media);
                         (id, ts.unwrap_or(now), win.query_line(l))
                     })

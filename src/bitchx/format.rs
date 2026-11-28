@@ -123,6 +123,16 @@ fn format_ar(line: &Line) -> Option<Vec<TLine<'static>>> {
             ];
             body_lines(&prefix, text, hl_text())
         },
+        Line::Reply { nick, own: false, quote, text, .. } => {
+            let prefix = vec![
+                sp("<", fg(pal().nick)),
+                sp(nick.clone(), y),
+                sp(">", fg(pal().nick)),
+                sp(" ", n()),
+                sp(format!("> {quote} | "), k()),
+            ];
+            body_lines(&prefix, text, hl_text())
+        },
         Line::Action { nick, own: false, text } => {
             body_lines(&[sp("* ", k()), sp(format!("{nick} "), y)], text, hl_text())
         },
@@ -330,8 +340,9 @@ pub(crate) fn format_line_hl(line: &Line, chan: &str, hl: bool) -> Vec<TLine<'st
         // `sp()` turns it into a space, so text that skipped the ingest
         // cleaner still cannot forge a client-looking row.
         Line::Info(text) | Line::LastlogInfo(text) => vec![g_line(vec![sp(text.clone(), n())])],
-        // The stamp of a `/lastlog` hit is added by the renderer (ui.rs).
-        Line::Lastlog { line, .. } => format_line_hl(line, chan, hl),
+        // The stamp of a `/lastlog` hit is added by the renderer (ui.rs);
+        // `By` (sender wrapper) is never stored, rendered as its line.
+        Line::Lastlog { line, .. } | Line::By { line, .. } => format_line_hl(line, chan, hl),
         // ` iamBitchX: text` ("iamBitchX" bold), as for client errors.
         Line::Error(text) => vec![g_line(vec![
             sp("iamBitchX", n().add_modifier(Modifier::BOLD)),
@@ -505,7 +516,47 @@ pub(crate) fn format_line_hl(line: &Line, chan: &str, hl: bool) -> Vec<TLine<'st
                 sp(format!("{rest}{} : {value}", " ".repeat(pad)), n()),
             ])]
         },
+        // `<nick> > quote | text`: the quote and bar dark grey.
+        Line::Reply { nick, own, quote, text, .. } => {
+            let mut prefix = nick_prefix(nick, *own);
+            prefix.push(sp(format!("> {quote} | "), k()));
+            body_lines(&prefix, text, n())
+        },
+        // The line as it was, ` (edited)` in dark grey after the last row.
+        Line::Edited(inner) => {
+            let mut out = format_line_hl(inner, chan, hl);
+            if let Some(last) = out.last_mut() {
+                last.spans.push(sp(" (edited)", k()));
+            }
+            out
+        },
+        // `<nick> * message deleted (reason)`, dark grey.
+        Line::Deleted { nick, own, reason } => {
+            let mut spans = nick_prefix(nick, *own);
+            spans.push(sp("* message deleted", k()));
+            if let Some(r) = reason {
+                spans.push(sp(format!(" ({r})"), k()));
+            }
+            vec![TLine::from(spans)]
+        },
+        // Applied to other lines, never shown.
+        Line::Edit { .. } | Line::Redact { .. } => vec![],
     }
+}
+
+/// `<nick> `, the brackets bold magenta for our own lines, bold blue else.
+fn nick_prefix(nick: &str, own: bool) -> Vec<Span<'static>> {
+    let bracket = if own {
+        bold(pal().own_nick)
+    } else {
+        bold(pal().nick)
+    };
+    vec![
+        sp("<", bracket),
+        sp(nick.to_string(), n()),
+        sp(">", bracket),
+        sp(" ", n()),
+    ]
 }
 
 /// A presence marker `zZzZ 4h` / `off 2d`: green zZzZ like `STATUS_AWAY`,

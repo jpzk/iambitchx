@@ -131,6 +131,104 @@ pub(crate) enum Line {
     /// `/lastlog` frame (` Lastlog:` / ` End of Lastlog`): an info line that
     /// `/lastlog -clear` removes with the hits.
     LastlogInfo(String),
+    /// A rich reply (`m.in_reply_to`): `<nick> > quote | text`. `to` is
+    /// the replied-to event; `quote` (`orig: text`, shortened) is filled
+    /// from the window when the original is there, else the body fallback.
+    Reply {
+        nick: String,
+        own: bool,
+        to: String,
+        quote: String,
+        text: String,
+    },
+    /// A message line replaced by an `m.replace`: the line, tagged `(edited)`.
+    Edited(Box<Line>),
+    /// A redacted message: `<nick> * message deleted [(reason)]`.
+    Deleted { nick: String, own: bool, reason: Option<String> },
+    /// Matrix side only, never stored: `line` was sent by `mxid` (lets the
+    /// window check that an edit comes from the original sender).
+    By { mxid: String, line: Box<Line> },
+    /// Matrix side only, never stored: `mxid` replaced event `target`'s
+    /// text with `text`.
+    Edit { target: String, mxid: String, text: String },
+    /// Matrix side only, never stored: `mxid` redacted event `target`.
+    Redact {
+        target: String,
+        mxid: String,
+        reason: Option<String>,
+    },
+}
+
+impl Line {
+    /// The body of a message line (through an `(edited)` tag).
+    pub(crate) fn msg_text(&self) -> Option<&str> {
+        match self {
+            Line::Public { text, .. }
+            | Line::Action { text, .. }
+            | Line::Private { text, .. }
+            | Line::Notice { text, .. }
+            | Line::Reply { text, .. } => Some(text),
+            Line::Edited(l) => l.msg_text(),
+            _ => None,
+        }
+    }
+
+    /// The sender nick and own-flag of a message line (incl. deleted ones).
+    pub(crate) fn msg_nick(&self) -> Option<(&str, bool)> {
+        match self {
+            Line::Public { nick, own, .. }
+            | Line::Action { nick, own, .. }
+            | Line::Reply { nick, own, .. }
+            | Line::Deleted { nick, own, .. } => Some((nick, *own)),
+            Line::Private { nick, own: false, .. } | Line::Notice { nick, .. } => {
+                Some((nick, false))
+            },
+            // `[msg(peer)]`: `nick` is the peer, the sender is us.
+            Line::Private { own: true, .. } => Some(("", true)),
+            Line::Edited(l) => l.msg_nick(),
+            _ => None,
+        }
+    }
+
+    /// This line with its message body replaced by `new`, tagged `(edited)`;
+    /// `None` if it carries no editable body (e.g. already deleted).
+    pub(crate) fn edited(self, new: String) -> Option<Line> {
+        let inner = match self {
+            Line::Edited(l) => *l,
+            l => l,
+        };
+        let inner = match inner {
+            Line::Public { nick, own, .. } => Line::Public { nick, own, text: new },
+            Line::Action { nick, own, .. } => Line::Action { nick, own, text: new },
+            Line::Private { nick, mxid, own, .. } => Line::Private { nick, mxid, own, text: new },
+            Line::Notice { nick, mxid, .. } => Line::Notice { nick, mxid, text: new },
+            Line::Reply { nick, own, to, quote, .. } => {
+                Line::Reply { nick, own, to, quote, text: new }
+            },
+            _ => return None,
+        };
+        Some(Line::Edited(Box::new(inner)))
+    }
+}
+
+/// Columns of a reply quote before it is cut with `...`.
+const QUOTE_CHARS: usize = 30;
+
+/// The quote of a reply: `nick: text`, first line only, cut to
+/// [`QUOTE_CHARS`].
+pub(crate) fn short_quote(nick: &str, text: &str) -> String {
+    let text = text.lines().next().unwrap_or_default();
+    let q = if nick.is_empty() {
+        text.to_string()
+    } else {
+        format!("{nick}: {text}")
+    };
+    if q.chars().count() > QUOTE_CHARS {
+        let cut: String = q.chars().take(QUOTE_CHARS).collect();
+        format!("{}...", cut.trim_end())
+    } else {
+        q
+    }
 }
 
 /// IRC-style nick for a Matrix user: the mxid localpart (`@carla:x` ->
@@ -471,6 +569,25 @@ pub(crate) enum Effect {
         room_id: OwnedRoomId,
         text: String,
         emote: bool,
+    },
+    /// `/edit`: replace our own event `event_id` (`m.replace`).
+    Edit {
+        room_id: OwnedRoomId,
+        event_id: String,
+        text: String,
+        emote: bool,
+    },
+    /// `/redact`: redact event `event_id`.
+    Redact {
+        room_id: OwnedRoomId,
+        event_id: String,
+        reason: Option<String>,
+    },
+    /// `/reply`: a rich reply (`m.in_reply_to`) to event `event_id`.
+    Reply {
+        room_id: OwnedRoomId,
+        event_id: String,
+        text: String,
     },
     Join(JoinTarget),
     /// `/list`: fetch the public channel directory.

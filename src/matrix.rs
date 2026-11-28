@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use matrix_sdk::config::SyncSettings;
 use matrix_sdk::deserialized_responses::{TimelineEvent, TimelineEventKind};
+use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::room::power_levels::RoomPowerLevelChanges;
+use matrix_sdk::room::reply::{EnforceThread, Reply as SdkReply};
 use matrix_sdk::room::{MessagesOptions, Receipts};
 use matrix_sdk::ruma::api::client::directory::get_public_rooms_filtered::v3::Request as PublicRoomsRequest;
 use matrix_sdk::ruma::api::client::presence::get_presence::v3::Request as GetPresenceRequest;
@@ -27,8 +29,12 @@ use matrix_sdk::ruma::events::relation::Annotation;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 use matrix_sdk::ruma::events::room::member::{MembershipChange, MembershipState};
-use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::room::message::{
+    AddMentions, MessageType, Relation, RoomMessageEventContent,
+    RoomMessageEventContentWithoutRelation,
+};
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
+use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
 use matrix_sdk::ruma::events::{
     AnySyncEphemeralRoomEvent, AnySyncMessageLikeEvent, AnySyncStateEvent, AnySyncTimelineEvent,
     InitialStateEvent, MessageLikeEventType, StateEventType, SyncMessageLikeEvent, SyncStateEvent,
@@ -38,8 +44,8 @@ use matrix_sdk::ruma::room::JoinRuleKind;
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, Int, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId,
-    UserId, uint,
+    EventId, Int, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
+    OwnedUserId, UserId, uint,
 };
 use matrix_sdk::{Client, LoopCtrl, Room, RoomMemberships};
 use tokio::sync::mpsc::UnboundedSender;
@@ -52,6 +58,7 @@ use crate::bitchx::model::{
     Effect, Line, Media, Member, MxEvent, RoomSnapshot, Stamped, away_of, nick_of,
 };
 use crate::bitchx::modes::RoomModes;
+use crate::bitchx::relations::strip_reply_fallback;
 use crate::config::ApplicationSettings;
 use crate::login;
 use crate::session_guard::Mode;
@@ -330,23 +337,60 @@ pub fn convert_raw(me: &UserId, raw: &Raw<AnySyncTimelineEvent>) -> Vec<Stamped>
     let lines = match ev {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncMessageLikeEvent::Original(m),
-        )) => {
-            if let Some(media) = media_of(&m.content.msgtype) {
-                return vec![(id, ts, Line::Media { nick, own, media })];
-            }
-            let line = match m.content.msgtype {
-                MessageType::Text(t) => Line::Public { nick, own, text: t.body },
-                MessageType::Emote(e) => Line::Action { nick, own, text: e.body },
-                MessageType::Notice(n) => Line::Notice { nick, mxid: sender.clone(), text: n.body },
-                MessageType::VerificationRequest(_) => {
-                    Line::Info(verification_event_text(&nick, "request"))
-                },
-                other => {
-                    let text = format!("[{}] {}", other.msgtype(), other.body());
-                    Line::Public { nick, own, text }
-                },
-            };
-            vec![line]
+        )) => match m.content.relates_to {
+            // An edit is applied to the original line, never shown itself.
+            Some(Relation::Replacement(r)) => vec![Line::Edit {
+                target: r.event_id.to_string(),
+                mxid: sender,
+                text: msg_body(r.new_content.msgtype),
+            }],
+            rel => {
+                if let Some(media) = media_of(&m.content.msgtype) {
+                    let line = Line::Media { nick, own, media };
+                    return vec![(id, ts, Line::By { mxid: sender, line: Box::new(line) })];
+                }
+                let line = match m.content.msgtype {
+                    MessageType::Text(t) => match rel {
+                        Some(Relation::Reply(r)) => {
+                            let (quote, text) = strip_reply_fallback(&t.body);
+                            Line::Reply {
+                                nick,
+                                own,
+                                to: r.in_reply_to.event_id.to_string(),
+                                quote: quote.unwrap_or_default(),
+                                text,
+                            }
+                        },
+                        _ => Line::Public { nick, own, text: t.body },
+                    },
+                    MessageType::Emote(e) => Line::Action { nick, own, text: e.body },
+                    MessageType::Notice(n) => {
+                        Line::Notice { nick, mxid: sender.clone(), text: n.body }
+                    },
+                    MessageType::VerificationRequest(_) => {
+                        Line::Info(verification_event_text(&nick, "request"))
+                    },
+                    other => Line::Public { nick, own, text: msg_body(other) },
+                };
+                vec![Line::By { mxid: sender, line: Box::new(line) }]
+            },
+        },
+        // A message redacted before we saw it (history).
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Redacted(_),
+        )) => vec![Line::By {
+            mxid: sender,
+            line: Box::new(Line::Deleted { nick, own, reason: None }),
+        }],
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomRedaction(
+            SyncRoomRedactionEvent::Original(r),
+        )) => match r.content.redacts.or(r.redacts) {
+            Some(target) => vec![Line::Redact {
+                target: target.to_string(),
+                mxid: sender,
+                reason: r.content.reason,
+            }],
+            None => vec![],
         },
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
             SyncMessageLikeEvent::Original(r),
@@ -410,6 +454,16 @@ async fn ignored_list(client: &Client) -> anyhow::Result<Vec<OwnedUserId>> {
         .transpose()?
         .unwrap_or_default();
     Ok(content.ignored_users.into_keys().collect())
+}
+
+/// The text of a message: the body, other msgtypes as `[m.image] body`.
+fn msg_body(msgtype: MessageType) -> String {
+    match msgtype {
+        MessageType::Text(t) => t.body,
+        MessageType::Emote(e) => e.body,
+        MessageType::Notice(n) => n.body,
+        other => format!("[{}] {}", other.msgtype(), other.body()),
+    }
 }
 
 /// The last 50 events of a room, oldest first.
@@ -717,7 +771,11 @@ async fn send(room: &Room, me: &UserId, text: String, emote: bool, tx: &Tx) -> a
     };
     let _ = tx.send(MxEvent::Lines {
         room_id: room.room_id().to_owned(),
-        lines: vec![(Some(resp.response.event_id.to_string()), None, line)],
+        lines: vec![(
+            Some(resp.response.event_id.to_string()),
+            None,
+            Line::By { mxid: me.to_string(), line: Box::new(line) },
+        )],
         backfill: false,
     });
     Ok(())
@@ -790,6 +848,56 @@ async fn run(client: &Client, effect: Effect, tx: &Tx) -> anyhow::Result<()> {
     match effect {
         Effect::Send { room_id, text, emote } => {
             send(&room_of(client, &room_id)?, &me, text, emote, tx).await?;
+        },
+        Effect::Edit { room_id, event_id, text, emote } => {
+            let room = room_of(client, &room_id)?;
+            let event_id = OwnedEventId::try_from(event_id)?;
+            let msgtype = if emote {
+                MessageType::emote_plain(text)
+            } else {
+                MessageType::text_plain(text)
+            };
+            let content = RoomMessageEventContentWithoutRelation::new(msgtype);
+            // The SDK checks the target is ours and builds the m.replace;
+            // the edit comes back through sync and replaces the line.
+            let edit = room
+                .make_edit_event(&event_id, EditedContent::RoomMessage(content))
+                .await?;
+            room.send(edit).await?;
+        },
+        Effect::Redact { room_id, event_id, reason } => {
+            let room = room_of(client, &room_id)?;
+            let event_id = OwnedEventId::try_from(event_id)?;
+            room.redact(&event_id, reason.as_deref(), None).await?;
+        },
+        Effect::Reply { room_id, event_id, text } => {
+            let room = room_of(client, &room_id)?;
+            let to = OwnedEventId::try_from(event_id)?;
+            let content =
+                RoomMessageEventContentWithoutRelation::new(MessageType::text_plain(text.clone()));
+            let reply = SdkReply {
+                event_id: to.clone(),
+                enforce_thread: EnforceThread::MaybeThreaded,
+                add_mentions: AddMentions::Yes,
+            };
+            let content = room.make_reply_event(content, reply).await?;
+            let resp = room.send(content).await?;
+            let line = Line::Reply {
+                nick: nick_of(&me),
+                own: true,
+                to: to.to_string(),
+                quote: String::new(),
+                text,
+            };
+            let _ = tx.send(MxEvent::Lines {
+                room_id,
+                lines: vec![(
+                    Some(resp.response.event_id.to_string()),
+                    None,
+                    Line::By { mxid: me.to_string(), line: Box::new(line) },
+                )],
+                backfill: false,
+            });
         },
         Effect::Join(target) => {
             let id = OwnedRoomOrAliasId::try_from(target.id.as_str())
@@ -1269,10 +1377,13 @@ mod tests {
         assert_eq!(lines[2].1, Some(3));
         assert_eq!(
             lines[1].2,
-            Line::Public {
-                nick: "carla".into(),
-                own: true,
-                text: "hello".into()
+            Line::By {
+                mxid: "@carla:x".into(),
+                line: Box::new(Line::Public {
+                    nick: "carla".into(),
+                    own: true,
+                    text: "hello".into()
+                }),
             }
         );
         app.handle_mx(MxEvent::Lines { room_id, lines, backfill: false });
@@ -1294,5 +1405,97 @@ mod tests {
             app.windows[0].lines.last(),
             Some(&Line::DisplayName { nick: "carla".into(), name: Some("Carla".into()) })
         );
+    }
+
+    fn msg_ev(id: &str, sender: &str, ts: u8, content: &str) -> String {
+        format!(
+            r#"{{"type":"m.room.message","event_id":"{id}","sender":"{sender}","origin_server_ts":{ts},"content":{content}}}"#
+        )
+    }
+
+    #[test]
+    fn test_convert_edit_reply_redaction() {
+        let me = owned_user_id!("@carla:x");
+        let events = [
+            msg_ev("$1", "@bob:x", 1, r#"{"msgtype":"m.text","body":"helo"}"#),
+            // m.replace: `* hello` fallback body, the new text in m.new_content.
+            msg_ev(
+                "$2",
+                "@bob:x",
+                2,
+                r#"{"msgtype":"m.text","body":"* hello","m.new_content":{"msgtype":"m.text","body":"hello"},"m.relates_to":{"rel_type":"m.replace","event_id":"$1"}}"#,
+            ),
+            // A reply with the (pre-1.13) fallback.
+            msg_ev(
+                "$3",
+                "@armin:remote.tld",
+                3,
+                r#"{"msgtype":"m.text","body":"> <@bob:x> helo\n\nyes","m.relates_to":{"m.in_reply_to":{"event_id":"$1"}}}"#,
+            ),
+            r#"{"type":"m.room.redaction","event_id":"$4","sender":"@bob:x","origin_server_ts":4,"redacts":"$3","content":{"redacts":"$3","reason":"spam"}}"#.to_string(),
+            // Already redacted when we got it.
+            r#"{"type":"m.room.message","event_id":"$5","sender":"@bob:x","origin_server_ts":5,"content":{},"unsigned":{"redacted_because":{"type":"m.room.redaction","event_id":"$6","sender":"@bob:x","origin_server_ts":6,"redacts":"$5","content":{"redacts":"$5"}}}}"#.to_string(),
+        ];
+        let lines: Vec<_> = events.iter().flat_map(|e| convert_raw(&me, &ev(e))).collect();
+        assert_eq!(lines.len(), 5, "{lines:#?}");
+        assert_eq!(
+            lines[1].2,
+            Line::Edit {
+                target: "$1".into(),
+                mxid: "@bob:x".into(),
+                text: "hello".into()
+            }
+        );
+        assert_eq!(
+            lines[2].2,
+            Line::By {
+                mxid: "@armin:remote.tld".into(),
+                line: Box::new(Line::Reply {
+                    nick: "armin".into(),
+                    own: false,
+                    to: "$1".into(),
+                    quote: "bob: helo".into(),
+                    text: "yes".into(),
+                }),
+            }
+        );
+        assert_eq!(
+            lines[3].2,
+            Line::Redact {
+                target: "$3".into(),
+                mxid: "@bob:x".into(),
+                reason: Some("spam".into())
+            }
+        );
+        assert_eq!(
+            lines[4].2,
+            Line::By {
+                mxid: "@bob:x".into(),
+                line: Box::new(Line::Deleted { nick: "bob".into(), own: false, reason: None }),
+            }
+        );
+
+        // Through the app: one line per message, edited and deleted in place.
+        let mut app = App::new(me.clone());
+        let room_id = owned_room_id!("!r:x");
+        app.handle_mx(MxEvent::Room(RoomSnapshot {
+            room_id: Some(room_id.clone()),
+            name: "#room".into(),
+            members: vec![
+                Member::new(me, 100),
+                Member::new(owned_user_id!("@bob:x"), 0),
+            ],
+            ..Default::default()
+        }));
+        app.switch(1);
+        app.handle_mx(MxEvent::Lines {
+            room_id,
+            lines: lines[..3].to_vec(),
+            backfill: false,
+        });
+        let rows = crate::smoke::render_text(&mut app, 60, 12).unwrap();
+        assert!(rows[0].starts_with("<bob> hello (edited)"), "{rows:?}");
+        assert!(rows[1].starts_with("<armin> > bob: hello | yes"), "{rows:?}");
+        assert!(!rows.iter().any(|r| r.contains("* hello")), "{rows:?}");
     }
 }

@@ -55,6 +55,7 @@ Type `/help` inside the client.
 `/set` `/window` `/next` `/prev` `/clear` `/ignore` `/unignore` `/encrypt` `/verify`
 `/trust` `/devices` `/recover` `/theme` `/version` `/quit` `/create`
 `/alias` `/publish` `/ban` `/unban` `/kickban` `/power` `/lastlog` `/bind` `/react` `/get` `/upload`
+`/edit` `/redact` `/reply`
 
 Reactions, typing, read receipts:
 
@@ -67,6 +68,17 @@ Reactions, typing, read receipts:
 - Opening or switching to a window sends a read receipt (`m.read`) and the
   fully-read marker (`m.fully_read`) for its newest event.
 - `/set SEND_TYPING ON|OFF`, `/set SEND_RECEIPTS ON|OFF` (default ON).
+
+Replies, edits, deletions:
+
+- `/edit [N] text` — edit your last (or Nth-last) message in the window
+  (`m.replace`). Edits from anyone show in place, tagged `(edited)`, never
+  as a second line; an edit only counts from the original sender.
+- `/redact [N] [reason]` — delete your last (or Nth-last) message. Deleted
+  messages show as `<nick> * message deleted (reason)`; a deletion counts
+  from the sender or an op (power 50+).
+- `/reply NICK text` — reply to NICK's last message in the window
+  (`m.in_reply_to`). Replies show as `<nick> > orig: short quote | text`.
 
 Channel admin (Matrix state behind IRC words):
 

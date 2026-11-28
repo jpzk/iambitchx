@@ -1,14 +1,16 @@
 //! Per-window and per-session state types: numbered [`Window`]s, pending
 //! y/n confirmations and key verifications, and the self-whois probe.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, UserId};
 
 use crate::bitchx::media::{MEDIA_KEEP, MediaRef};
-use crate::bitchx::model::{Line, RoomSnapshot};
+use crate::bitchx::model::{Line, RoomSnapshot, nick_of, short_quote};
 
 pub(super) const MAX_LINES: usize = 2000;
+/// Parked edits/redactions per window (targets not loaded yet).
+const MAX_PENDING: usize = 500;
 
 /// Now, in unix millis.
 pub(crate) fn now_ms() -> i64 {
@@ -24,6 +26,16 @@ pub(crate) struct Window {
     /// `origin_server_ts`, or the time a client line was printed.
     pub times: Vec<i64>,
     pub(super) ids: HashSet<String>,
+    /// The event id of each of `lines` (parallel to `lines`), if any.
+    pub(super) eids: Vec<Option<String>>,
+    /// Who sent each message event seen here (event id -> mxid): an edit
+    /// only applies from the original sender.
+    pub(super) senders: HashMap<String, String>,
+    /// Edits/redactions whose target is not (yet) in the window, by target;
+    /// applied when a backfill brings the target in.
+    pub(super) pending: HashMap<String, (i64, Line)>,
+    /// When each edited event was last replaced (newest edit wins).
+    pub(super) edited_at: HashMap<String, i64>,
     pub unread: bool,
     /// Unread mention (BitchX `AUTO_REPLY)`: shown apart in `Act:`.
     pub hilite: bool,
@@ -128,7 +140,7 @@ impl Window {
 
     /// Append a line stamped `ts` (unix millis).
     pub(super) fn push_at(&mut self, id: Option<String>, ts: i64, line: Line) -> bool {
-        if let Some(id) = id {
+        if let Some(id) = &id {
             if !self.ids.insert(id.clone()) {
                 return false;
             }
@@ -138,8 +150,14 @@ impl Window {
                     self.msgs.remove(0);
                 }
             }
-            self.last_event = Some(id);
+            self.last_event = Some(id.clone());
         }
+        if matches!(line, Line::Edit { .. } | Line::Redact { .. }) {
+            self.relate(ts, line);
+            return false;
+        }
+        let mut line = line;
+        self.resolve_reply(&mut line);
         if crate::bitchx::logfile::loggable(&line) {
             if self.log_queue.len() >= MAX_LINES {
                 self.log_queue.remove(0);
@@ -148,10 +166,17 @@ impl Window {
         }
         self.lines.push(line);
         self.times.push(ts);
+        self.eids.push(id.clone());
         if self.lines.len() > MAX_LINES {
             let n = self.lines.len() - MAX_LINES;
             self.lines.drain(..n);
             self.times.drain(..n);
+            self.eids.drain(..n);
+        }
+        if let Some(id) = id
+            && let Some((ts, op)) = self.pending.remove(&id)
+        {
+            self.relate(ts, op);
         }
         true
     }
@@ -161,21 +186,30 @@ impl Window {
         let mut times = vec![];
         let mut msgs = vec![];
         let mut last = None;
+        let mut eids = vec![];
+        let mut ops = vec![];
         for (id, ts, line) in lines {
-            if let Some(id) = id {
+            if let Some(id) = &id {
                 if !self.ids.insert(id.clone()) {
                     continue;
                 }
                 if let Some(text) = msg_text(&line) {
                     msgs.push((id.clone(), text.to_string()));
                 }
-                last = Some(id);
+                last = Some(id.clone());
+            }
+            if matches!(line, Line::Edit { .. } | Line::Redact { .. }) {
+                ops.push((ts, line));
+                continue;
             }
             fresh.push(line);
             times.push(ts);
+            eids.push(id);
         }
+        let n = fresh.len();
         fresh.append(&mut self.lines);
         times.append(&mut self.times);
+        eids.append(&mut self.eids);
         self.lines = fresh;
         self.times = times;
         msgs.append(&mut self.msgs);
@@ -185,12 +219,157 @@ impl Window {
         if self.last_event.is_none() {
             self.last_event = last;
         }
+        self.eids = eids;
+        for i in 0..n {
+            let mut line = std::mem::replace(&mut self.lines[i], Line::WhoisRule);
+            self.resolve_reply(&mut line);
+            self.lines[i] = line;
+        }
+        for (ts, op) in ops {
+            self.relate(ts, op);
+        }
+        for i in 0..n {
+            if let Some(id) = self.eids[i].clone()
+                && let Some((ts, op)) = self.pending.remove(&id)
+            {
+                self.relate(ts, op);
+            }
+        }
     }
 
     /// Drop all scrollback (`/clear`).
     pub(super) fn clear(&mut self) {
         self.lines.clear();
         self.times.clear();
+        self.eids.clear();
+    }
+
+    /// Unwrap a Matrix-side [`Line::By`], remembering who sent event `id`.
+    pub(super) fn take_sender(&mut self, id: Option<&str>, line: Line) -> Line {
+        match line {
+            Line::By { mxid, line } => {
+                if let Some(id) = id {
+                    self.senders.insert(id.to_string(), mxid);
+                }
+                *line
+            },
+            l => l,
+        }
+    }
+
+    /// Where event `id` is in the window.
+    pub(super) fn find(&self, id: &str) -> Option<usize> {
+        self.eids.iter().rposition(|e| e.as_deref() == Some(id))
+    }
+
+    /// Fill a reply's quote from the replied-to line, if it is here.
+    fn resolve_reply(&self, line: &mut Line) {
+        let Line::Reply { to, quote, .. } = line else {
+            return;
+        };
+        let Some(orig) = self.find(to).map(|i| &self.lines[i]) else {
+            return;
+        };
+        let text = match orig {
+            Line::Deleted { .. } => "* message deleted",
+            l => l.msg_text().unwrap_or_default(),
+        };
+        let nick = match orig.msg_nick() {
+            Some(("", true)) => self.sender_nick(to).unwrap_or_default(),
+            Some((n, _)) => n.to_string(),
+            None => String::new(),
+        };
+        *quote = short_quote(&nick, text);
+    }
+
+    /// The nick of whoever sent event `id`, if known.
+    fn sender_nick(&self, id: &str) -> Option<String> {
+        let mxid = self.senders.get(id)?;
+        UserId::parse(mxid.as_str()).ok().map(|u| nick_of(&u))
+    }
+
+    /// Apply an edit or redaction (`Line::Edit`/`Line::Redact`, stamped
+    /// `ts`) to its target line in place; park it if the target is not here.
+    /// An edit counts only from the original sender, a redaction from the
+    /// sender or an op (power 50+). Returns whether a line changed.
+    pub(super) fn relate(&mut self, ts: i64, op: Line) -> bool {
+        let target = match &op {
+            Line::Edit { target, .. } | Line::Redact { target, .. } => target.clone(),
+            _ => return false,
+        };
+        let Some(idx) = self.find(&target) else {
+            if self.pending.len() >= MAX_PENDING {
+                return false;
+            }
+            let keep_old = self
+                .pending
+                .get(&target)
+                .is_some_and(|(old_ts, old)| matches!(old, Line::Redact { .. }) || *old_ts > ts);
+            if !keep_old {
+                self.pending.insert(target, (ts, op));
+            }
+            return false;
+        };
+        let sender = self.senders.get(&target).cloned();
+        match op {
+            Line::Edit { mxid, text, .. } => {
+                if sender.as_deref() != Some(mxid.as_str()) {
+                    return false;
+                }
+                if self.edited_at.get(&target).is_some_and(|t| *t > ts) {
+                    return false;
+                }
+                let line = std::mem::replace(&mut self.lines[idx], Line::WhoisRule);
+                let (line, changed) = match line.clone().edited(text) {
+                    Some(new) => (new, true),
+                    None => (line, false),
+                };
+                self.lines[idx] = line;
+                if changed {
+                    self.edited_at.insert(target.clone(), ts);
+                    self.requote(&target);
+                }
+                changed
+            },
+            Line::Redact { mxid, reason, .. } => {
+                let op_power = self
+                    .room
+                    .members
+                    .iter()
+                    .any(|m| m.user_id.as_str() == mxid && m.power >= 50);
+                if sender.as_deref() != Some(mxid.as_str()) && !op_power {
+                    return false;
+                }
+                let Some((nick, own)) = self.lines[idx].msg_nick() else {
+                    return false;
+                };
+                let nick = if nick.is_empty() {
+                    self.sender_nick(&target).unwrap_or_default()
+                } else {
+                    nick.to_string()
+                };
+                self.lines[idx] = Line::Deleted { nick, own, reason };
+                self.requote(&target);
+                true
+            },
+            _ => false,
+        }
+    }
+
+    /// Refresh the quote of every reply to `target` after it changed.
+    fn requote(&mut self, target: &str) {
+        for i in 0..self.lines.len() {
+            if matches!(&self.lines[i], Line::Reply { to, .. } if to == target)
+                || matches!(&self.lines[i], Line::Edited(l) if matches!(&**l, Line::Reply { to, .. } if to == target))
+            {
+                let mut line = std::mem::replace(&mut self.lines[i], Line::WhoisRule);
+                match &mut line {
+                    Line::Edited(l) => self.resolve_reply(l),
+                    l => self.resolve_reply(l),
+                }
+                self.lines[i] = line;
+            }
+        }
     }
 
     /// Members this nick may mean: the displayed (maybe qualified) nick or

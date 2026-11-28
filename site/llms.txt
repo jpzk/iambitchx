@@ -23,12 +23,13 @@
 - /mode maps IRC modes to Matrix room state: +i invite-only (join rule), +m moderated (events_default 50), +t topic lock, +o op, +b ban; bare /mode and the status bar show the modes (e.g. +it)
 - Media: messages numbered per window ([m.image #3] cat.png); /get [-o] [N|#N] downloads the Nth-last media (encrypted attachments decrypted by the SDK) to $XDG_DOWNLOAD_DIR or ~/Downloads/iambitchx/ with a sanitised, never-overwriting name, -o opens it; /upload PATH [caption] sends a file (refuses directories, missing files, > 100 MB)
 - Read-only channels: a refused send says which power level is needed
+- Replies, edits, deletions: /edit [N] text and /redact [N] [reason] (your last or Nth-last message), /reply NICK text; edits replace the line in place tagged (edited), deleted messages show "* message deleted", replies show as <nick> > orig: quote | text
 - Presence: away/online sent and shown
 - History backfill when a window opens
 - Reactions: shown as `* nick reacted KEY to "short quote"`; /react KEY [N] reacts to the last or Nth-last message
 - Typing: `[typing: nick, nick]` in the status bar; typing notices sent while the input has text (/set SEND_TYPING ON|OFF)
 - Read receipts: m.read + m.fully_read for the newest event of the active window (/set SEND_RECEIPTS ON|OFF)
-- Not supported (yet): threads, edits
+- Not supported (yet): threads
 
 ### Login
 - Password (prompted, or password_file in the config)

@@ -60,7 +60,9 @@ impl Matcher {
             Line::Public { own: false, text, .. }
             | Line::Action { own: false, text, .. }
             | Line::Private { own: false, text, .. }
-            | Line::Notice { text, .. } => self.matches(text),
+            | Line::Notice { text, .. }
+            | Line::Reply { own: false, text, .. } => self.matches(text),
+            Line::Edited(l) | Line::By { line: l, .. } => self.is_mention(l),
             _ => false,
         }
     }
