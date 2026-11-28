@@ -24,6 +24,16 @@ for that.
   left, was banned or only knocked) is shown as a normal channel, and
   `/msg` refuses it and names the peer's state.
 - Server error text from admin commands is sanitised before it is printed.
+- **TUI2-1: wrapped rows hang under the message.** A row too wide for the
+  window continues with a hanging indent under its body (BitchX style, at
+  least two columns), never at column 0, so a body padded to the window
+  edge can no longer forge a client row like ` -:- bob is now verified` or
+  ` iamBitchX: ...`.
+- **TUI2-5: invisible look-alike nicks are disambiguated.** Localpart
+  collisions are checked on the nick as displayed (zero-width and other
+  format characters stripped), so `@ali<ZWSP>ce:evil.org` next to
+  `@alice:example.org` reads `alice@evil.org`. A localpart that loses
+  characters on display is always shown qualified with its server.
 
 ### Added
 

@@ -258,7 +258,7 @@ pub(crate) fn register_me(me: &UserId) {
 
 /// All users seen with this (case-insensitive) localpart.
 pub(crate) fn same_localpart(localpart: &str) -> Vec<OwnedUserId> {
-    nicks::with(|r| r.by_local.get(&localpart.to_lowercase()).cloned().unwrap_or_default())
+    nicks::with(|r| r.by_local.get(&nicks::key(localpart)).cloned().unwrap_or_default())
         .into_iter()
         .collect()
 }
@@ -275,22 +275,38 @@ mod nicks {
         pub by_local: HashMap<String, BTreeSet<OwnedUserId>>,
     }
 
+    /// The collision key of a localpart: its DISPLAYED form (TUI2-5), so
+    /// `@ali<ZWSP>ce:evil` and `@alice:x`, which both render `alice`,
+    /// share one key and get disambiguated.
+    pub(super) fn key(localpart: &str) -> String {
+        crate::bitchx::text::one_line(localpart).to_lowercase()
+    }
+
     impl Registry {
         pub(super) fn see(&mut self, user: &UserId) {
             self.by_local
-                .entry(user.localpart().to_lowercase())
+                .entry(key(user.localpart()))
                 .or_default()
                 .insert(user.to_owned());
         }
 
         /// The bare localpart is only shown when it cannot be confused.
         fn bare(&self, user: &UserId) -> bool {
-            let key = user.localpart().to_lowercase();
+            if self.mine.contains(user) {
+                return true;
+            }
+            // A localpart that loses characters on display (zero-width,
+            // bidi, ...) is never shown bare: not even `@server` tells a
+            // same-server invisible twin apart, so always qualify it.
+            if crate::bitchx::text::one_line(user.localpart()) != user.localpart() {
+                return false;
+            }
+            let key = key(user.localpart());
             let others = self
                 .by_local
                 .get(&key)
                 .is_some_and(|s| s.iter().any(|u| u.server_name() != user.server_name()));
-            if !others || self.mine.contains(user) {
+            if !others {
                 return true;
             }
             // Someone else has this name. Ours wins; else the user on our
