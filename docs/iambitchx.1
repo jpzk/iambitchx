@@ -750,7 +750,40 @@ are expanded; the path must be absolute.
 Media messages are numbered per window, for example
 .Dq <nick> [m.image #3] cat.png .
 .Bl -tag -width Ds
-.It Sy "/get [-o] [N 
+.It Sy "/get [-o] [N|#N]"
+Saves the Nth-last media of the window (default: the last), or with
+.Sy #N
+the one shown as
+.Sy #N ,
+to
+.Ev $XDG_DOWNLOAD_DIR
+or
+.Pa ~/Downloads/iambitchx/ .
+The remote name is cut to its last path component; control, bidi and
+zero-width characters and leading dots and spaces are removed, Windows
+device names such as
+.Sy CON
+or
+.Sy NUL
+get a
+.Sy _
+prefix, and an existing file is never overwritten
+.Pq Sy cat-1.png , Sy cat-2.png .
+Encrypted attachments are decrypted by matrix-sdk.
+.Fl o
+also opens the file, but only if its file name ends in a passive type:
+png jpg jpeg gif webp bmp avif heic pdf txt md mp3 ogg opus flac wav m4a
+mp4 webm mkv mov.
+Anything else (no extension, an unknown extension, scripts, launchers,
+HTML, SVG, ...) is saved and not opened, since the opener would pick a
+handler from the content.
+.It Sy "/upload PATH [caption]"
+Sends a file
+.Pq quote a path with spaces: Sy \(dqmy file.png\(dq ;
+images go as
+.Sy m.image .
+Directories, missing files and files over 100 MB are refused.
+.El
 .Sh "ENVIRONMENT"
 The behaviour of
 .Nm

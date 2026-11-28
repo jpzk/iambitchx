@@ -6,7 +6,7 @@
 //! before the Matrix side sends it. Everything here is pure (or plain
 //! `std::fs`) so it is tested without a homeserver.
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::bitchx::text::is_format;
 
@@ -131,8 +131,9 @@ pub(crate) fn pick(refs: &[MediaRef], pick: Pick) -> Option<&MediaRef> {
 
 /// A remote file name made safe to create in the download directory: only
 /// the last path component (`/` and `\` both split), no control, bidi or
-/// zero-width characters, no leading dots (no `..`, no hidden files), no
-/// shell/Windows-hostile punctuation, at most [`NAME_MAX`] bytes with the
+/// zero-width characters, no leading dots or spaces in any mix (no `..`, no
+/// hidden files), no shell/Windows-hostile punctuation, no Windows device
+/// names (`CON.png` becomes `_CON.png`), at most [`NAME_MAX`] bytes with the
 /// extension kept. Never empty: `download` if nothing is left.
 pub(crate) fn sanitize_filename(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
@@ -144,12 +145,15 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
             c => c,
         })
         .collect();
-    let trimmed = cleaned
-        .trim_matches(|c: char| c.is_whitespace())
-        .trim_start_matches('.')
-        .trim_end_matches(['.', ' '])
-        .trim();
-    let mut out = trimmed.to_string();
+    // one pass per side over the whole set: trimming dots and whitespace in
+    // separate steps let `". .zshenv"` through as `.zshenv`
+    let dot_or_ws = |c: char| c == '.' || c.is_whitespace();
+    let trimmed = cleaned.trim_start_matches(dot_or_ws).trim_end_matches(dot_or_ws);
+    let mut out = if is_windows_device(trimmed) {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
     if out.len() > NAME_MAX {
         let (stem, ext) = split_ext(&out);
         let ext = if ext.len() <= 16 { ext } else { "" };
@@ -163,6 +167,25 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
         "download".to_string()
     } else {
         out
+    }
+}
+
+/// A DOS device name that Windows resolves to a device whatever the
+/// extension: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM0`-`COM9`,
+/// `LPT0`-`LPT9` (also with superscript ¹²³), case-insensitive, judged on the
+/// part before the first dot with trailing spaces ignored.
+fn is_windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let upper = stem.to_uppercase();
+    match upper.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => {
+            let mut chars = upper.chars();
+            let prefix: String = chars.by_ref().take(3).collect();
+            let rest: Vec<char> = chars.collect();
+            (prefix == "COM" || prefix == "LPT")
+                && matches!(rest.as_slice(), [d] if d.is_ascii_digit() || matches!(d, '¹' | '²' | '³'))
+        },
     }
 }
 
@@ -228,45 +251,25 @@ pub(crate) fn mime_of(name: &str) -> &'static str {
     }
 }
 
-/// `/get -o` does not hand these to the desktop opener: a remote sender
-/// picks the name, and these types run code (scripts, launchers,
-/// installers) or script-capable documents (HTML, SVG) when opened.
-pub(crate) fn risky_to_open(name: &str) -> bool {
+/// `/get -o` hands only these passive types to the desktop opener. A remote
+/// sender picks both the name and the bytes, and openers (xdg-open, gio,
+/// LaunchServices, ShellExecute) sniff the content of anything with no or an
+/// unregistered extension, so a denylist cannot be complete: everything not
+/// listed here is saved but never opened.
+pub(crate) const OPEN_ALLOWLIST: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "pdf", "txt", "md", "mp3", "ogg",
+    "opus", "flac", "wav", "m4a", "mp4", "webm", "mkv", "mov",
+];
+
+/// True unless the FILE NAME of `path` (never a parent directory: a dot in
+/// `/home/john.doe` is not an extension) ends in an [`OPEN_ALLOWLIST`]
+/// extension. No name, no extension, a dotfile or anything unlisted is risky.
+pub(crate) fn risky_to_open(path: impl AsRef<Path>) -> bool {
+    let Some(name) = path.as_ref().file_name().and_then(|n| n.to_str()) else {
+        return true;
+    };
     let ext = split_ext(name).1.trim_start_matches('.').to_ascii_lowercase();
-    matches!(
-        ext.as_str(),
-        "" | "desktop"
-            | "sh"
-            | "bash"
-            | "zsh"
-            | "fish"
-            | "csh"
-            | "exe"
-            | "bat"
-            | "cmd"
-            | "com"
-            | "msi"
-            | "scr"
-            | "lnk"
-            | "ps1"
-            | "vbs"
-            | "jar"
-            | "appimage"
-            | "run"
-            | "bin"
-            | "command"
-            | "app"
-            | "py"
-            | "pl"
-            | "rb"
-            | "js"
-            | "deb"
-            | "rpm"
-            | "html"
-            | "htm"
-            | "xhtml"
-            | "svg"
-    )
+    !OPEN_ALLOWLIST.contains(&ext.as_str())
 }
 
 /// Human-readable size: `512 B`, `3.4 KB`, `12.0 MB`.
@@ -437,6 +440,117 @@ mod tests {
         }
         for ok in ["cat.png", "a.pdf", "song.mp3", "notes.txt"] {
             assert!(!risky_to_open(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn test_risky_to_open_uses_file_name_only() {
+        // MED-01: a dot in a parent dir must not become the "extension"
+        for p in [
+            "/home/john.doe/Downloads/iambitchx/invoice",
+            "/home/u/.local/dl/payload",
+            "/data/v1.2/dl/x",
+            "/home/john.doe/Downloads/iambitchx/page.html",
+        ] {
+            assert!(risky_to_open(p), "{p}");
+        }
+        assert!(!risky_to_open("/home/john.doe/Downloads/iambitchx/cat.png"));
+    }
+
+    #[test]
+    fn test_risky_to_open_is_an_allowlist() {
+        // MED-03: unknown or unlisted extensions are content-sniffed by the
+        // opener, so only passive types are opened
+        for r in [
+            "x.sh",
+            "x.desktop",
+            "x.html",
+            "cat.zq7",
+            "x.data",
+            "update.hta",
+            "a.url",
+            "a.reg",
+            "a.iso",
+            "a.terminal",
+            "a.webloc",
+            "a.jnlp",
+            "a.ps",
+            "a.xml",
+            "a.mhtml",
+            "a.docm",
+            "a.png.exe",
+            "a.",
+            ".png",
+        ] {
+            assert!(risky_to_open(r), "{r}");
+        }
+        for ok in [
+            "a.png",
+            "a.JPG",
+            "a.jpeg",
+            "a.gif",
+            "a.webp",
+            "a.bmp",
+            "a.avif",
+            "a.heic",
+            "a.pdf",
+            "a.txt",
+            "a.md",
+            "a.mp3",
+            "a.ogg",
+            "a.opus",
+            "a.flac",
+            "a.wav",
+            "a.m4a",
+            "a.mp4",
+            "a.webm",
+            "a.mkv",
+            "a.mov",
+            "/home/j.d/dl/cat.png",
+        ] {
+            assert!(!risky_to_open(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn test_sanitize_no_hidden_names() {
+        // MED-02: leading dots and whitespace in any interleaving are stripped
+        for evil in [
+            ". .zshenv",
+            " . .x",
+            "\u{3000}.x",
+            ". . . .bashrc",
+            ".\u{a0}.gitconfig",
+        ] {
+            let s = sanitize_filename(evil);
+            assert!(!s.starts_with('.'), "{evil:?} -> {s:?}");
+            assert!(!s.starts_with(char::is_whitespace), "{evil:?} -> {s:?}");
+        }
+        assert_eq!(sanitize_filename(". .zshenv"), "zshenv");
+        assert_eq!(sanitize_filename(". .."), "download");
+    }
+
+    #[test]
+    fn test_sanitize_windows_device_names() {
+        // MED-08: DOS device names with any extension, any case
+        assert_eq!(sanitize_filename("CON.png"), "_CON.png");
+        assert_eq!(sanitize_filename("nul"), "_nul");
+        assert_eq!(sanitize_filename("Aux.tar.gz"), "_Aux.tar.gz");
+        assert_eq!(sanitize_filename("prn.txt"), "_prn.txt");
+        assert_eq!(sanitize_filename("COM1.txt"), "_COM1.txt");
+        assert_eq!(sanitize_filename("lpt9"), "_lpt9");
+        assert_eq!(sanitize_filename("com0.jpg"), "_com0.jpg");
+        assert_eq!(sanitize_filename("COM\u{b9}.txt"), "_COM\u{b9}.txt");
+        assert_eq!(sanitize_filename("con .png"), "_con .png");
+        for fine in [
+            "console.png",
+            "CONx",
+            "COM10.txt",
+            "nully",
+            "lpt.txt",
+            "a.con",
+        ] {
+            assert_eq!(sanitize_filename(fine), fine);
         }
     }
 

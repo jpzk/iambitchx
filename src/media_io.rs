@@ -84,7 +84,7 @@ fn info(tx: &Tx, room_id: &OwnedRoomId, line: Line) {
 }
 
 /// `/get`: download media `#n`, save it, print the path; open it if asked
-/// (and the type is not one that runs code).
+/// (only passive types on the allowlist, by file name).
 pub(crate) async fn get(
     client: &Client,
     room_id: OwnedRoomId,
@@ -103,8 +103,11 @@ pub(crate) async fn get(
     let size = human_size(data.len() as u64);
     info(tx, &room_id, Line::Info(format!("Saved [{} #{n}] to {shown} ({size})", media.kind)));
     if open {
-        if risky_to_open(&path.to_string_lossy()) {
-            let line = Line::Error(format!("Not opening {shown}: file type can run code"));
+        if risky_to_open(&path) {
+            let line = Line::Error(format!(
+                "Not opening {shown}: -o opens only images, audio, video, PDF and text \
+                 (saved; check it and open it yourself)"
+            ));
             info(tx, &room_id, line);
         } else {
             let p = path.clone();

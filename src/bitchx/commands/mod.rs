@@ -178,7 +178,7 @@ pub(crate) enum BitchxCommand {
         nth: usize,
     },
     /// `/get [-o] [N | #N]`: save the Nth-last (or shown `#N`) media of the
-    /// window; `-o` also opens it.
+    /// window; `-o` also opens it (passive types only, see `risky_to_open`).
     Get(GetArgs),
     /// `/upload PATH [caption]`: send a local file.
     Upload {
