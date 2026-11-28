@@ -739,8 +739,14 @@ pub(crate) enum Effect {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum VerifyAction {
     Accept,
-    Start { device: Option<String> },
-    Confirm,
+    Start {
+        device: Option<String>,
+    },
+    /// C3: carries the raw block of the emoji that were shown; the Matrix
+    /// side refuses when the flow's SAS no longer has those emoji.
+    Confirm {
+        shown: String,
+    },
     Mismatch,
     Cancel,
 }
@@ -776,8 +782,18 @@ pub(crate) enum VerifyUpdate {
     /// The peer started emoji (SAS) on the request WE sent (e.g. they won
     /// start glare): accepted, as sending the request was our consent.
     SasAccepted,
-    /// The short auth string: 7 (emoji, name) pairs.
-    Emoji(Vec<(String, String)>),
+    /// The short auth string: 7 (emoji, name) pairs (3 numbers without
+    /// emoji support). C3: `block` is its raw text, kept by the UI with the
+    /// shown block and handed back on confirm.
+    Emoji {
+        pairs: Vec<(String, String)>,
+        block: String,
+    },
+    /// C1: the peer (or someone posing as them) restarted the SAS of this
+    /// flow after it was accepted; the request was cancelled.
+    Restarted {
+        flow_id: String,
+    },
     /// We confirmed; waiting for the other side.
     Confirmed,
     Done,

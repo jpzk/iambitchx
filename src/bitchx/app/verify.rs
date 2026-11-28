@@ -186,7 +186,10 @@ impl App {
             },
             VerifyCmd::Accept { user, flow } => (user, flow, VerifyAction::Accept),
             VerifyCmd::Start { user, device } => (user, None, VerifyAction::Start { device }),
-            VerifyCmd::Confirm { user, flow } => (user, flow, VerifyAction::Confirm),
+            // C3: the shown block is filled in from the picked flow below.
+            VerifyCmd::Confirm { user, flow } => {
+                (user, flow, VerifyAction::Confirm { shown: String::new() })
+            },
             VerifyCmd::Mismatch { user, flow } => (user, flow, VerifyAction::Mismatch),
             VerifyCmd::Cancel { user, flow } => (user, flow, VerifyAction::Cancel),
         };
@@ -201,13 +204,31 @@ impl App {
         };
         // The emoji on screen cannot be tied to this flow (several flows with
         // this user reached SAS): never confirm it, start over.
-        if v.ambiguous && action == VerifyAction::Confirm {
+        if v.ambiguous && matches!(action, VerifyAction::Confirm { .. }) {
             self.error(format!(
                 "Emoji shown for {user} may belong to another flow -- /verify cancel {user} {} and start again",
                 v.flow_id
             ));
             return vec![];
         }
+        // C3: confirm / mismatch answer a block of emoji on screen: only a
+        // flow that rendered one, and confirm is bound to exactly that block.
+        let action = match action {
+            VerifyAction::Confirm { .. } | VerifyAction::Mismatch => {
+                let Some(shown) = v.shown.clone().filter(|_| v.state == "emoji") else {
+                    self.error(format!(
+                        "No emoji shown for {user} (flow {}, {}) -- nothing to compare yet, see /verify",
+                        v.flow_id, v.state
+                    ));
+                    return vec![];
+                };
+                match action {
+                    VerifyAction::Mismatch => VerifyAction::Mismatch,
+                    _ => VerifyAction::Confirm { shown },
+                }
+            },
+            other => other,
+        };
         if matches!(action, VerifyAction::Cancel | VerifyAction::Mismatch)
             && let Some(p) = self.verifications.iter_mut().find(|p| p.flow_id == v.flow_id)
         {
@@ -243,6 +264,9 @@ impl App {
                 && let Some(v) = app.verifications.iter_mut().find(|v| v.user == *user)
             {
                 v.state = state;
+                // C3: a new state means the shown block (if any) is no
+                // longer what a confirm answers; the Emoji arm sets it again.
+                v.shown = None;
             }
         };
         let lines = match update {
@@ -285,6 +309,7 @@ impl App {
                     subject,
                     state: "requested",
                     ambiguous: false,
+                    shown: None,
                 });
                 return self.verify_lines(room_id, lines);
             },
@@ -309,13 +334,28 @@ impl App {
                     nick_of(user)
                 ))]
             },
-            VerifyUpdate::Emoji(emojis) => {
+            VerifyUpdate::Emoji { pairs, block } => {
+                let before = match self.flows_of(user).as_slice() {
+                    [v] => v.shown.clone(),
+                    _ => None,
+                };
                 set_state(self, "emoji");
                 let subject = match self.flows_of(user).as_slice() {
                     [v] => v.subject.clone(),
                     _ => "which flow is unknown".to_owned(),
                 };
-                let mut lines = sas_lines(user.as_str(), &subject, &emojis);
+                let mut lines = sas_lines(user.as_str(), &subject, &pairs);
+                if n == 1
+                    && let Some(v) = self.verifications.iter_mut().find(|v| v.user == *user)
+                {
+                    // C3: a confirm now answers exactly this block.
+                    if before.as_ref().is_some_and(|b| *b != block) {
+                        lines.push(Line::Error(format!(
+                            "These emoji REPLACE the ones shown before for {user} -- compare these"
+                        )));
+                    }
+                    v.shown = Some(block);
+                }
                 if n > 1 {
                     for v in self.verifications.iter_mut().filter(|v| v.user == *user) {
                         v.ambiguous = true;
@@ -352,6 +392,14 @@ impl App {
                     Some(s) => format!("{user} is now verified ({s})"),
                     None => format!("{user} is now verified"),
                 })]
+            },
+            VerifyUpdate::Restarted { flow_id } => {
+                // C1: the Matrix side cancelled this flow; it names it.
+                self.verifications.retain(|v| v.flow_id != flow_id);
+                vec![Line::Error(format!(
+                    "verification restarted by {} -- cancelled, /verify start again",
+                    nick_of(user)
+                ))]
             },
             VerifyUpdate::Cancelled(_) | VerifyUpdate::PeerCancelled { .. } => {
                 let head = match update {

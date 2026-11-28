@@ -7,7 +7,7 @@
 use futures::StreamExt;
 use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::verification::{
-    CancelInfo, SasState, SasVerification, Verification, VerificationRequest,
+    CancelInfo, Emoji, SasState, SasVerification, Verification, VerificationRequest,
     VerificationRequestState,
 };
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
@@ -112,11 +112,13 @@ pub(crate) fn track_request(
     tokio::spawn(async move {
         let mut changes = req.changes();
         let mut state = Some(req.state());
-        // The tracker of the live SAS. Start glare (both sides sent
-        // `m.key.verification.start`) makes the SDK replace our SAS with the
-        // peer's when their user id is smaller: the request transitions
-        // again, the old tracker is dropped and the new SAS followed.
-        let mut sas_task: Option<tokio::task::JoinHandle<()>> = None;
+        // The live SAS and its tracker. Start glare (both sides sent
+        // `m.key.verification.start` before any accept) makes the SDK replace
+        // our SAS with the peer's when their user id is smaller: the request
+        // transitions again and the new SAS is followed. C1: the SDK replaces
+        // at ANY stage, so a replacement after the old SAS got past
+        // Created/Started cancels the whole request instead.
+        let mut live: Option<(SasVerification, tokio::task::JoinHandle<()>)> = None;
         loop {
             let st = match state.take() {
                 Some(s) => s,
@@ -130,27 +132,22 @@ pub(crate) fn track_request(
                 | VerificationRequestState::Requested { .. } => {},
                 VerificationRequestState::Ready { .. } => {
                     update(&tx, &user, VerifyUpdate::Ready);
+                    // C2: the peer's start may have been processed since this
+                    // `Ready` was read; `start_sas` on a transitioned request
+                    // would send a second start and the SDK cancels both. Not
+                    // ready any more: the Transitioned state follows theirs.
+                    if !should_start(req.we_started(), req.is_ready()) {
+                        continue;
+                    }
                     // E6: `Ok(None)` means no SAS is running -- report it, never as success.
-                    if req.we_started()
-                        && let Err(e) = start_sas(&req).await
-                    {
-                        // The peer's start arrived first: the request already
-                        // follows their SAS, the next state reports it.
-                        if matches!(req.state(), VerificationRequestState::Transitioned { .. }) {
-                            continue;
-                        }
+                    if let Err(e) = start_sas(&req).await {
                         update(&tx, &user, VerifyUpdate::Cancelled(e.to_string()));
                         let _ = req.cancel().await;
                         break;
                     }
                 },
                 VerificationRequestState::Transitioned { verification, .. } => {
-                    if let Verification::SasV1(sas) = verification {
-                        if let Some(old) = sas_task.take() {
-                            old.abort();
-                        }
-                        sas_task = Some(track_sas(sas, req.we_started(), tx.clone()));
-                    } else {
+                    let Verification::SasV1(sas) = verification else {
                         update(
                             &tx,
                             &user,
@@ -158,11 +155,28 @@ pub(crate) fn track_request(
                         );
                         let _ = req.cancel().await;
                         break;
+                    };
+                    let old = live.take();
+                    let old_stage = old.as_ref().map(|(s, _)| SasStage::of(&s.state()));
+                    if let Some((_, task)) = old {
+                        task.abort();
                     }
+                    if replacement(old_stage) == Replace::Cancel {
+                        let _ = sas.cancel().await;
+                        let _ = req.cancel().await;
+                        update(
+                            &tx,
+                            &user,
+                            VerifyUpdate::Restarted { flow_id: req.flow_id().to_string() },
+                        );
+                        break;
+                    }
+                    let task = track_sas(sas.clone(), req.we_started(), tx.clone());
+                    live = Some((sas, task));
                 },
                 // Once a SAS runs, its tracker reports the end.
                 VerificationRequestState::Done | VerificationRequestState::Cancelled(_)
-                    if sas_task.is_some() =>
+                    if live.is_some() =>
                 {
                     break;
                 },
@@ -215,20 +229,9 @@ pub(crate) fn track_sas(
                     },
                 },
                 SasState::KeysExchanged { emojis, decimals } => {
-                    let pairs = if let Some(e) = emojis {
-                        e.emojis
-                            .iter()
-                            .map(|e| (e.symbol.to_string(), e.description.to_string()))
-                            .collect()
-                    } else {
-                        let (a, b, c) = decimals;
-                        vec![
-                            (a.to_string(), "number".into()),
-                            (b.to_string(), "number".into()),
-                            (c.to_string(), "number".into()),
-                        ]
-                    };
-                    update(&tx, &user, VerifyUpdate::Emoji(pairs));
+                    let pairs = sas_pairs(emojis.as_ref().map(|e| &e.emojis[..]), decimals);
+                    let block = sas_block(&pairs);
+                    update(&tx, &user, VerifyUpdate::Emoji { pairs, block });
                 },
                 SasState::Confirmed => update(&tx, &user, VerifyUpdate::Confirmed),
                 SasState::Done { .. } => {
@@ -276,6 +279,88 @@ fn peer_sas(our_request: bool) -> PeerSas {
     } else {
         PeerSas::Offer
     }
+}
+
+/// How far a SAS got, as far as C1 cares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SasStage {
+    /// `Created` (our start sent) or `Started` (theirs received): no accept yet.
+    BeforeAccept,
+    /// Accepted, keys exchanged (emoji on screen), confirmed or ended.
+    Past,
+}
+
+impl SasStage {
+    fn of(state: &SasState) -> Self {
+        match state {
+            SasState::Created { .. } | SasState::Started { .. } => Self::BeforeAccept,
+            _ => Self::Past,
+        }
+    }
+}
+
+/// What a SAS that (re)transitions the request gets.
+#[derive(Debug, PartialEq, Eq)]
+enum Replace {
+    /// The first SAS, or start glare before any accept: follow it.
+    Follow,
+    /// C1: the SDK swapped a SAS that was past accept (emoji may be on
+    /// screen, maybe confirmed): cancel the whole request.
+    Cancel,
+}
+
+/// C1: `old` is the stage of the SAS being replaced (`None`: first SAS).
+fn replacement(old: Option<SasStage>) -> Replace {
+    match old {
+        None | Some(SasStage::BeforeAccept) => Replace::Follow,
+        Some(SasStage::Past) => Replace::Cancel,
+    }
+}
+
+/// C2: start our SAS only on a request we sent that is STILL ready; once
+/// the peer's start transitioned it, a second start makes the SDK cancel both.
+fn should_start(we_started: bool, still_ready: bool) -> bool {
+    we_started && still_ready
+}
+
+/// The short auth string as (symbol, name) pairs; decimals when the peer
+/// has no emoji. Same for the shown block and the confirm check.
+fn sas_pairs(emojis: Option<&[Emoji]>, decimals: (u16, u16, u16)) -> Vec<(String, String)> {
+    if let Some(e) = emojis {
+        e.iter()
+            .map(|e| (e.symbol.to_string(), e.description.to_string()))
+            .collect()
+    } else {
+        let (a, b, c) = decimals;
+        [a, b, c].iter().map(|n| (n.to_string(), "number".to_owned())).collect()
+    }
+}
+
+/// C3: the raw (unsanitised) text of a SAS block. The UI keeps it with the
+/// block it rendered and hands it back on `/verify confirm`.
+fn sas_block(pairs: &[(String, String)]) -> String {
+    pairs
+        .iter()
+        .map(|(s, d)| format!("{s} {d}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// C3: the SAS `/verify confirm` would act on, as a block (`None`: no keys
+/// exchanged yet, nothing to compare).
+fn current_block(sas: &SasVerification) -> Option<String> {
+    let decimals = sas.decimals()?;
+    Some(sas_block(&sas_pairs(sas.emoji().as_ref().map(|e| &e[..]), decimals)))
+}
+
+/// C3: confirm only the SAS whose emoji were shown.
+fn confirm_bound(user: &UserId, shown: &str, current: Option<&str>) -> anyhow::Result<()> {
+    if current == Some(shown) {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "the emoji verification with {user} changed since its emoji were shown -- not confirmed; /verify cancel {user} and /verify start again"
+    )
 }
 
 /// E6: `start_sas` answers `Ok(None)` (not an error) when the request is not
@@ -388,9 +473,11 @@ pub(crate) async fn verify(
             };
             track_request(req, device, identity, tx.clone());
         },
-        VerifyAction::Confirm => {
+        VerifyAction::Confirm { shown } => {
             let f = flow_id.unwrap_or_default();
-            sas_of(client, &user, &f).await?.confirm().await?;
+            let sas = sas_of(client, &user, &f).await?;
+            confirm_bound(&user, &shown, current_block(&sas).as_deref())?;
+            sas.confirm().await?;
         },
         VerifyAction::Mismatch => {
             let f = flow_id.unwrap_or_default();
@@ -558,6 +645,60 @@ mod tests {
         assert!(start_on_request(u, true, true).unwrap());
         assert!(!start_on_request(u, false, true).unwrap());
         assert!(!start_on_request(u, false, false).unwrap());
+    }
+
+    fn sas_v1() -> matrix_sdk::ruma::events::key::verification::start::SasV1Content {
+        matrix_sdk::ruma::events::key::verification::start::SasV1ContentInit {
+            key_agreement_protocols: vec![],
+            hashes: vec![],
+            message_authentication_codes: vec![],
+            short_authentication_string: vec![],
+        }
+        .into()
+    }
+
+    /// C1: genuine start glare (our SAS still Created / Started, no accept)
+    /// follows the peer's SAS; a replacement of a SAS past accept (emoji on
+    /// screen, maybe confirmed) cancels the whole request.
+    #[test]
+    fn test_c1_replacement_only_before_accept() {
+        let stage = |s: SasState| replacement(Some(SasStage::of(&s)));
+        assert_eq!(replacement(None), Replace::Follow);
+        assert_eq!(stage(SasState::Created { protocols: sas_v1() }), Replace::Follow);
+        assert_eq!(stage(SasState::Started { protocols: sas_v1() }), Replace::Follow);
+        assert_eq!(
+            stage(SasState::KeysExchanged { emojis: None, decimals: (1, 2, 3) }),
+            Replace::Cancel
+        );
+        assert_eq!(stage(SasState::Confirmed), Replace::Cancel);
+        assert_eq!(
+            stage(SasState::Done {
+                verified_devices: vec![],
+                verified_identities: vec![]
+            }),
+            Replace::Cancel
+        );
+    }
+
+    /// C2: a lost start race (request no longer ready) sends no second start.
+    #[test]
+    fn test_c2_no_start_once_transitioned() {
+        assert!(should_start(true, true));
+        assert!(!should_start(true, false));
+        assert!(!should_start(false, true));
+    }
+
+    /// C3: confirm acts only on the SAS whose block was shown.
+    #[test]
+    fn test_c3_confirm_bound_to_shown_block() {
+        let u = matrix_sdk::ruma::user_id!("@a:x");
+        let shown = sas_block(&sas_pairs(None, (1, 2, 3)));
+        assert!(confirm_bound(u, &shown, Some(&shown)).is_ok());
+        let other = sas_block(&sas_pairs(None, (1, 2, 4)));
+        let err = confirm_bound(u, &shown, Some(&other)).unwrap_err().to_string();
+        assert!(err.contains("changed since its emoji were shown"), "{err}");
+        assert!(confirm_bound(u, &shown, None).is_err());
+        assert!(confirm_bound(u, "", Some(&shown)).is_err());
     }
 
     #[test]

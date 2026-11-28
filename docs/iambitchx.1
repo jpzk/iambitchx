@@ -130,12 +130,17 @@ When it is ready the emoji flow starts.
 If both sides start emoji at once (start glare), the user id that sorts first wins;
 when that is the peer, their flow runs on our request and is accepted automatically,
 because sending the request was the consent.
+That holds only before any accept: if the peer restarts the emoji flow after
+it was accepted, the whole request is cancelled and the client prints
+.Dl verification restarted by NICK -- cancelled, /verify start again
 .It Sy "/verify accept NICK [flow]"
 Accept a request, or an emoji flow the peer started on THEIR request.
 Such a flow is never accepted automatically; the client prints
 .Dl iamBitchX: NICK started emoji verification -- /verify accept @user:server to compare emoji
 .It Sy "/verify confirm|mismatch NICK [flow]"
 The emoji match, or they do not. Always manual.
+Refused until emoji are shown for the flow; confirm is also refused if the
+flow's emoji changed since they were shown.
 .It Sy "/verify cancel NICK [flow]"
 Cancel a flow.
 .It Sy "/verify"

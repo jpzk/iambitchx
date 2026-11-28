@@ -44,6 +44,15 @@ for that.
   format characters stripped), so `@ali<ZWSP>ce:evil.org` next to
   `@alice:example.org` reads `alice@evil.org`. A localpart that loses
   characters on display is always shown qualified with its server.
+- **C1/C2/C3: emoji verification is bound to the emoji you compared.**
+  A peer SAS replacing ours on our request is followed only during genuine
+  start glare (our SAS not yet accepted); a replacement after accept /
+  keys exchanged cancels the whole request ("verification restarted by
+  <nick> -- cancelled, /verify start again"). `/verify confirm` and
+  `/verify mismatch` are refused until emoji are shown for the flow, and
+  confirm is refused if the flow's SAS no longer has the emoji that were
+  shown. A lost start race now follows the peer's SAS instead of sending a
+  second start (which cancelled both).
 
 ### Added
 

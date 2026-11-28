@@ -441,6 +441,10 @@ pub(crate) struct PendingVerify {
     /// Several flows with this user reached SAS: the emoji shown cannot be
     /// tied to this flow, so `/verify confirm` refuses it (F44).
     pub ambiguous: bool,
+    /// C3: the raw text of the SAS block rendered for this flow (set with
+    /// state "emoji"); `/verify confirm` is refused without it and carries it
+    /// so the Matrix side confirms only a SAS with exactly these emoji.
+    pub shown: Option<String>,
 }
 
 /// DBG flood guard: at most this many DBG lines per second per window.
