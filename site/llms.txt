@@ -21,7 +21,7 @@
 - /ignore NICK|@user:server and /unignore NICK use the Matrix account ignore list (m.ignored_user_list); bare /ignore lists it; messages from ignored users are also hidden client-side
 - /alias NAME body (user aliases, $1..$9 and $* args, depth limit 8, built-ins cannot be shadowed), /alias -NAME, bare /alias lists; /bind KEY /command for ^X, M-x, F1..F12, /bind -KEY, bare /bind lists; saved in config.toml
 - /mode maps IRC modes to Matrix room state: +i invite-only (join rule), +m moderated (events_default 50), +t topic lock, +o op, +b ban; bare /mode and the status bar show the modes (e.g. +it)
-- Media: messages numbered per window ([m.image #3] cat.png); /get [-o] [N|#N] downloads the Nth-last media (encrypted attachments decrypted by the SDK) to $XDG_DOWNLOAD_DIR or ~/Downloads/iambitchx/ with a sanitised, never-overwriting name, -o opens it; /upload PATH [caption] sends a file (refuses directories, missing files, > 100 MB)
+- Media: messages numbered per window ([m.image #3] cat.png); /get [-o] [N|#N] downloads the Nth-last media (encrypted attachments decrypted by the SDK) to $XDG_DOWNLOAD_DIR or ~/Downloads/iambitchx/ with a sanitised, never-overwriting name, -o opens only passive types (images, audio, video, PDF, text; judged on the file name); /upload PATH [caption] sends a file (refuses directories, missing files, > 100 MB)
 - Read-only channels: a refused send says which power level is needed
 - Replies, edits, deletions: /edit [N] text and /redact [N] [reason] (your last or Nth-last message), /reply NICK text; edits replace the line in place tagged (edited), deleted messages show "* message deleted", replies show as <nick> > orig: quote | text
 - Presence: away/online sent and shown

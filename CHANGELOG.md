@@ -53,6 +53,20 @@ for that.
   confirm is refused if the flow's SAS no longer has the emoji that were
   shown. A lost start race now follows the peer's SAS instead of sending a
   second start (which cancelled both).
+- **MED-01/03: `/get -o` opens only an allowlist of passive types,** judged
+  on the file name alone. The old denylist was checked against the full
+  path, so a dot in a parent directory (`/home/john.doe/...`) let an
+  extension-less file through to the opener, and any unknown extension was
+  content-sniffed (HTML, `.desktop`, PostScript). Now only png jpg jpeg gif
+  webp bmp avif heic pdf txt md mp3 ogg opus flac wav m4a mp4 webm mkv mov
+  are opened; everything else is saved with a message saying why it was not
+  opened.
+- **MED-02: no hidden files from `/get`.** Leading dots and whitespace are
+  stripped in any mix (`". .zshenv"` used to save as `.zshenv`).
+- **MED-08: Windows device names** (`CON`, `PRN`, `AUX`, `NUL`, `COM0-9`,
+  `LPT0-9`, any extension or case) get a `_` prefix when saved.
+- The man page's MEDIA COMMANDS section was cut off after `/get`; it now
+  documents `/get` and `/upload`.
 
 ### Added
 

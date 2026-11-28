@@ -862,7 +862,7 @@ impl App {
                 );
                 self.info(
                     "/get [-o] [N|#N]: save the Nth-last (or #N) media of the window to \
-                     ~/Downloads/iambitchx (-o opens it)",
+                     ~/Downloads/iambitchx (-o opens images, audio, video, PDF and text only)",
                 );
                 self.info("/upload PATH [caption]: send a file (max 100 MB)");
                 self.info(

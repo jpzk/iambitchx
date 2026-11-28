@@ -145,10 +145,14 @@ Media (DCC-ish):
 
 - Media messages are numbered per window: `<nick> [m.image #3] cat.png`.
 - `/get [N]` saves the Nth-last media of the window (default: the last);
-  `/get #N` the one shown as `#N`; `-o` also opens it (not for types that
-  run code: scripts, launchers, HTML, SVG, no extension). Files go to
+  `/get #N` the one shown as `#N`; `-o` also opens it, but only passive
+  types, judged on the file name: png jpg jpeg gif webp bmp avif heic pdf
+  txt md mp3 ogg opus flac wav m4a mp4 webm mkv mov. Anything else (no
+  or an unknown extension, scripts, launchers, HTML, SVG) is saved and not
+  opened. Files go to
   `$XDG_DOWNLOAD_DIR` or `~/Downloads/iambitchx/`, the name cut to its last
-  path component and cleaned, never overwriting (`cat-1.png`, `cat-2.png`).
+  path component and cleaned (no leading dots, Windows device names like
+  `CON.png` become `_CON.png`), never overwriting (`cat-1.png`, `cat-2.png`).
   Encrypted attachments are decrypted by matrix-sdk.
 - `/upload PATH [caption]` sends a file (`"my file.png"` for spaces);
   `image/*` goes as `m.image`, the rest as file/audio/video. Directories,
