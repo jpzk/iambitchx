@@ -114,6 +114,7 @@ mod admin;
 mod aliases;
 mod away;
 mod commands;
+mod identity;
 mod ignore;
 mod logging;
 mod logo;

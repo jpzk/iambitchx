@@ -73,6 +73,9 @@ pub(crate) struct App {
     pub clock: Option<String>,
     /// A pending y/n question (`/encrypt`).
     pub confirm: Option<Confirm>,
+    /// A `/trust reset` asked for the account password: the next line is
+    /// hidden and goes to [`Effect::ResetPassword`], never to a room.
+    pub password_prompt: bool,
     /// Key verifications in progress.
     pub verifications: Vec<PendingVerify>,
     /// `/set` variables.
@@ -213,6 +216,7 @@ impl App {
             cols: 80,
             clock: None,
             confirm: None,
+            password_prompt: false,
             verifications: vec![],
             vars: Vars::default(),
             config_toml: None,
@@ -439,6 +443,11 @@ impl App {
 
     /// Handle a submitted input line: a `/command` or text for the room.
     pub(crate) fn submit(&mut self, line: &str) -> Vec<Effect> {
+        // the password line: before the empty check (empty = cancel), never
+        // echoed, run as a command or sent to a room
+        if std::mem::take(&mut self.password_prompt) {
+            return self.password_answer(line);
+        }
         if line.trim().is_empty() {
             return vec![];
         }
@@ -891,6 +900,11 @@ impl App {
                 user.map(Effect::Devices).into_iter().collect()
             },
             BitchxCommand::Trust => vec![Effect::Trust],
+            BitchxCommand::TrustReset => self.trust_reset(),
+            BitchxCommand::RecoverSetup => {
+                self.info("Setting up recovery (secret storage + key backup)...");
+                vec![Effect::RecoverSetup]
+            },
             BitchxCommand::Set { name, value } => {
                 self.set(name, value);
                 vec![]

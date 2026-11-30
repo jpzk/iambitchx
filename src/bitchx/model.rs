@@ -75,6 +75,10 @@ pub(crate) enum Line {
     Info(String),
     /// An error line: ` iamBitchX: text`.
     Error(String),
+    /// A secret shown once (the new `/recover setup` recovery key), drawn
+    /// like [`Line::Info`]. NEVER logged: not in log files, `/lastlog`, the
+    /// debug log (`Debug` is redacted) or notifications.
+    Secret(Secret),
     /// An event we could not decrypt: ` [unable to decrypt: reason]`.
     Undecryptable { nick: String, reason: String },
     /// One SAS emoji: ` SAS n/7  🐶  Dog`.
@@ -576,6 +580,11 @@ pub(crate) enum MxEvent {
     Typing { room_id: OwnedRoomId, users: Vec<OwnedUserId> },
     /// A protocol debug line from [`crate::debug_tap`] (`/set debug on`).
     Debug(crate::debug_tap::DbgLine),
+    /// A `/trust reset` needs the account password (UIAA): the next input
+    /// line is hidden and sent as [`Effect::ResetPassword`].
+    PasswordNeeded,
+    /// After the first sync: our own cross-signing state (startup warning).
+    OwnTrust(crate::bitchx::e2ee::OwnTrust),
 }
 
 /// Something the UI wants the Matrix side to do.
@@ -695,6 +704,13 @@ pub(crate) enum Effect {
     Devices(OwnedUserId),
     /// Show our own cross-signing status.
     Trust,
+    /// `/trust reset` (after y): new cross-signing identity.
+    ResetIdentity,
+    /// The account password a `/trust reset` UIAA step asked for (`None`:
+    /// cancelled with an empty line). Never logged.
+    ResetPassword(Option<Secret>),
+    /// `/recover setup`: enable secret storage + backup, show the key once.
+    RecoverSetup,
     /// Add a user to the account ignore list (`m.ignored_user_list`).
     Ignore(OwnedUserId),
     /// Remove a user from the account ignore list.

@@ -340,6 +340,8 @@ pub(crate) fn format_line_hl(line: &Line, chan: &str, hl: bool) -> Vec<TLine<'st
         // `sp()` turns it into a space, so text that skipped the ingest
         // cleaner still cannot forge a client-looking row.
         Line::Info(text) | Line::LastlogInfo(text) => vec![g_line(vec![sp(text.clone(), n())])],
+        // Shown, never logged (see `logfile::loggable`).
+        Line::Secret(s) => vec![g_line(vec![sp(s.expose().to_string(), n())])],
         // The stamp of a `/lastlog` hit is added by the renderer (ui.rs);
         // `By` (sender wrapper) is never stored, rendered as its line.
         Line::Lastlog { line, .. } | Line::By { line, .. } => format_line_hl(line, chan, hl),

@@ -47,8 +47,11 @@ impl App {
     pub(crate) fn typing_fx(&mut self) -> Vec<Effect> {
         let text = self.input.text();
         let command = text.starts_with('/') && !text.starts_with("//");
-        let typing =
-            self.vars.send_typing && self.confirm.is_none() && !text.trim().is_empty() && !command;
+        let typing = self.vars.send_typing
+            && self.confirm.is_none()
+            && !self.password_prompt
+            && !text.trim().is_empty()
+            && !command;
         let target = self.cur().room_id().cloned().filter(|_| typing);
         let now = self.now();
         let mut fx = vec![];

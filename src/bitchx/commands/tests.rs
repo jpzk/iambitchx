@@ -503,3 +503,28 @@ fn test_bitchx_edit_redact_reply() {
     assert_eq!(parse("reply"), Err(missing("reply", "nick")));
     assert_eq!(ok("EDIT x"), BitchxCommand::Edit { n: 1, text: s("x") });
 }
+
+#[test]
+fn test_bitchx_trust_reset_parse() {
+    assert_eq!(ok("trust reset"), BitchxCommand::TrustReset);
+    assert_eq!(ok("TRUST Reset"), BitchxCommand::TrustReset);
+    assert_eq!(ok("trust  reset  "), BitchxCommand::TrustReset);
+    assert_eq!(parse("trust reset now"), Err(invalid("trust", "reset now")));
+    assert_eq!(parse("trust resets"), Err(invalid("trust", "resets")));
+    assert_eq!(ok("trust"), BitchxCommand::Trust);
+}
+
+#[test]
+fn test_bitchx_recover_setup_parse() {
+    assert_eq!(ok("recover setup"), BitchxCommand::RecoverSetup);
+    assert_eq!(ok("RECOVER Setup "), BitchxCommand::RecoverSetup);
+    // anything else is still a (secret) key, never echoed
+    assert!(matches!(ok("recover setup x"), BitchxCommand::Recover { .. }));
+    assert!(matches!(ok("recover EsTc 1234"), BitchxCommand::Recover { .. }));
+    assert_eq!(parse("recover"), Err(missing("recover", "recovery key")));
+    // `setup` is not a secret: not masked on screen or in history
+    assert_eq!(mask_secret("/recover setup"), "/recover setup");
+    assert_eq!(redact_secret("/recover setup"), "/recover setup");
+    assert_eq!(mask_secret("/recover setupX"), "/recover ******");
+    assert_eq!(redact_secret("/recover EsTc"), "/recover ********");
+}

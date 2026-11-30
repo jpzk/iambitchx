@@ -23,6 +23,9 @@ pub(crate) struct Input {
     /// The line being typed before history browsing began.
     stash: String,
     tab: Option<Completion>,
+    /// A password prompt (`/trust reset` UIAA): every char is drawn as `*`
+    /// and the submitted line never enters history.
+    hidden: bool,
 }
 
 const HISTORY_MAX: usize = 100;
@@ -34,7 +37,20 @@ impl Input {
 
     /// The chars to draw: secrets typed after `/recover ` are `*`.
     pub(crate) fn display_chars(&self) -> Vec<char> {
+        if self.hidden {
+            return vec!['*'; self.buf.len()];
+        }
         mask_secret(&self.text()).chars().collect()
+    }
+
+    /// Hide the next line (a password prompt); [`Self::submit`] ends it.
+    pub(crate) fn set_hidden(&mut self, on: bool) {
+        self.hidden = on;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.hidden
     }
 
     pub(crate) fn cursor(&self) -> usize {
@@ -127,6 +143,11 @@ impl Input {
         self.cursor = 0;
         self.hist_pos = None;
         self.tab = None;
+
+        // A hidden line (password) is never kept at all.
+        if std::mem::take(&mut self.hidden) {
+            return line;
+        }
 
         // Secrets (`/recover <key>`) are kept only in redacted form.
         let entry = redact_secret(&line);

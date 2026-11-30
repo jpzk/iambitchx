@@ -183,7 +183,8 @@ pub(crate) fn clean_line(line: Line) -> Line {
                 source: media.source,
             },
         },
-        l @ Line::WhoisRule => l,
+        // `Secret`: made by the SDK (base58 groups), never remote input
+        l @ (Line::WhoisRule | Line::Secret(_)) => l,
         Line::Reply { nick, own, to, quote, text } => Line::Reply {
             nick: o(nick),
             own,

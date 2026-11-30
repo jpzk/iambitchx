@@ -68,6 +68,7 @@ pub(crate) fn loggable(line: &Line) -> bool {
             | Line::Raw(_)
             | Line::Lastlog { .. }
             | Line::LastlogInfo(_)
+            | Line::Secret(_)
     )
 }
 

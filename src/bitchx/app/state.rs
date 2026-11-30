@@ -424,6 +424,8 @@ pub(crate) enum Confirm {
     Encrypt(OwnedRoomId),
     /// Create `#localpart` on our server after a `/join` 404.
     Create(String),
+    /// `/trust reset`: a new cross-signing identity.
+    ResetIdentity,
 }
 
 /// A key verification in progress with another user (or own device).
