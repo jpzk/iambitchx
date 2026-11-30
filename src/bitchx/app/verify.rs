@@ -5,8 +5,8 @@ use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 
 use crate::bitchx::app::{App, Confirm, PendingVerify};
 use crate::bitchx::commands::VerifyCmd;
-use crate::bitchx::e2ee::{encrypt_prompt, sas_lines};
-use crate::bitchx::model::{Effect, Line, ReqDevice, VerifyAction, VerifyUpdate, nick_of};
+use crate::bitchx::e2ee::{RESET_PROMPT, encrypt_prompt, sas_lines};
+use crate::bitchx::model::{Effect, Line, ReqDevice, Secret, VerifyAction, VerifyUpdate, nick_of};
 
 impl App {
     /// `/encrypt`: ask first; enabling encryption can never be undone.
@@ -23,6 +23,32 @@ impl App {
         self.info(encrypt_prompt(&name, room_id.as_str()));
         self.confirm = Some(Confirm::Encrypt(room_id));
         vec![]
+    }
+
+    /// `/trust reset`: say what it does and ask first (nothing is sent on n).
+    pub(super) fn trust_reset(&mut self) -> Vec<Effect> {
+        self.info(RESET_PROMPT);
+        self.confirm = Some(Confirm::ResetIdentity);
+        vec![]
+    }
+
+    /// The server wants the account password for a `/trust reset`: hide the
+    /// next input line.
+    pub(super) fn ask_password(&mut self) {
+        self.info("Enter your account password to approve the reset (hidden, never logged; empty line cancels)");
+        self.password_prompt = true;
+        self.input.set_hidden(true);
+    }
+
+    /// The hidden password line. Never echoed; empty cancels the reset.
+    pub(super) fn password_answer(&mut self, line: &str) -> Vec<Effect> {
+        self.input.set_hidden(false);
+        if line.is_empty() {
+            self.info("Identity reset cancelled");
+            return vec![Effect::ResetPassword(None)];
+        }
+        self.info("Password sent (********), resetting...");
+        vec![Effect::ResetPassword(Some(Secret::new(line)))]
     }
 
     /// The line typed after a y/n question.
@@ -43,6 +69,14 @@ impl App {
             },
             Confirm::Create(alias) => {
                 self.info(format!("Not creating #{alias}"));
+                vec![]
+            },
+            Confirm::ResetIdentity if yes => {
+                self.info("Resetting the cross-signing identity...");
+                vec![Effect::ResetIdentity]
+            },
+            Confirm::ResetIdentity => {
+                self.info("Identity not reset");
                 vec![]
             },
         }

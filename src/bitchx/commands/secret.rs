@@ -27,6 +27,10 @@ impl fmt::Debug for Secret {
 /// Commands whose arguments are secrets: masked in history and on screen.
 pub(super) const SECRET_COMMANDS: &[&str] = &["recover"];
 
+/// `/recover setup`: the one argument of a secret command that is not a
+/// secret (it creates a key rather than taking one), so it is not masked.
+pub(super) const SETUP: &str = "setup";
+
 /// If `line` is `/recover ...` (any case), the byte offset where the secret
 /// argument starts (after the command word and one separator).
 pub(super) fn secret_offset(line: &str) -> Option<usize> {
@@ -38,6 +42,9 @@ pub(super) fn secret_offset(line: &str) -> Option<usize> {
         return None;
     }
     let sep = rest[end..].chars().next()?;
+    if rest[end + sep.len_utf8()..].trim().eq_ignore_ascii_case(SETUP) {
+        return None;
+    }
     Some(1 + lead + end + sep.len_utf8())
 }
 

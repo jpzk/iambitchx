@@ -1,22 +1,34 @@
 //! # End-to-end encryption on the Matrix side
 //!
 //! Verification handlers (to-device and in-room requests), the SAS emoji
-//! flow, `/devices`, `/trust`, `/recover` and `/encrypt`. Progress goes to
-//! the UI as [`MxEvent::Verify`] and `-:-` lines. Keys, recovery keys and
-//! tokens are never logged or printed.
+//! flow, `/devices`, `/trust` (`reset`), `/recover` (`setup`) and
+//! `/encrypt`. Progress goes to the UI as [`MxEvent::Verify`] and `-:-`
+//! lines. Keys, recovery keys, passwords and tokens are never logged or
+//! printed (the one exception: the new recovery key of `/recover setup`,
+//! shown once as a never-logged [`Line::Secret`]).
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
 use futures::StreamExt;
+use matrix_sdk::encryption::CrossSigningResetAuthType;
 use matrix_sdk::encryption::identities::Device;
+use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::encryption::verification::{
     CancelInfo, Emoji, SasState, SasVerification, Verification, VerificationRequest,
     VerificationRequestState,
 };
+use matrix_sdk::ruma::api::client::uiaa::{MatrixUserIdentifier, UserIdentifier};
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{MessageType, OriginalSyncRoomMessageEvent};
 use matrix_sdk::ruma::{DeviceId, OwnedRoomId, OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
+use tokio::sync::oneshot;
 
+use crate::bitchx::e2ee::{OwnTrust, RECOVERY_HINT, UNVERIFIED_HINT};
 use crate::bitchx::model::{Line, MxEvent, ReqDevice, Secret, VerifyAction, VerifyUpdate};
+use crate::bitchx::text::terminal_text;
 use crate::matrix::Tx;
 
 fn update(tx: &Tx, user: &UserId, update: VerifyUpdate) {
@@ -549,14 +561,16 @@ pub(crate) async fn trust(client: &Client, tx: &Tx) -> anyhow::Result<()> {
         },
         None => info(tx, None, "Cross-signing: encryption not initialised".into()),
     }
+    let mut signed = true;
     if let Some(dev) = enc.get_own_device().await? {
+        signed = dev.is_cross_signed_by_owner();
         info(
             tx,
             None,
             format!(
                 "This device {}: {}",
                 dev.device_id(),
-                if dev.is_cross_signed_by_owner() {
+                if signed {
                     "cross-signed"
                 } else {
                     "NOT cross-signed"
@@ -564,11 +578,14 @@ pub(crate) async fn trust(client: &Client, tx: &Tx) -> anyhow::Result<()> {
             ),
         );
     }
-    info(
-        tx,
-        None,
-        format!("Recovery: {:?} -- /recover <recovery key> to import", enc.recovery().state()),
-    );
+    let state = enc.recovery().state();
+    info(tx, None, format!("Recovery: {state:?} -- /recover <recovery key> to import"));
+    if !signed {
+        info(tx, None, UNVERIFIED_HINT.into());
+    }
+    if state == RecoveryState::Disabled {
+        info(tx, None, RECOVERY_HINT.into());
+    }
     Ok(())
 }
 
@@ -595,6 +612,167 @@ pub(crate) async fn enable_encryption(room: &Room, tx: &Tx) -> anyhow::Result<()
     room.enable_encryption().await?;
     info(tx, Some(room.room_id().to_owned()), "End-to-end encryption enabled (megolm), +e".into());
     Ok(())
+}
+
+/// One `/trust reset` at a time.
+static RESET_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Where the UI's password goes while a UIAA `/trust reset` waits for it.
+static RESET_PASSWORD: PasswordSlot = Mutex::new(None);
+
+/// The waiting reset's end of the password hand-over (`None`: cancelled).
+type PasswordSlot = Mutex<Option<oneshot::Sender<Option<Secret>>>>;
+
+/// How long a UIAA reset waits for the password before it gives up.
+const PASSWORD_WAIT: Duration = Duration::from_mins(5);
+
+/// Holds a busy flag for the life of one reset; dropping it frees the flag
+/// (also when the reset fails or its task ends early).
+struct BusyGuard(&'static AtomicBool);
+
+impl BusyGuard {
+    fn take(flag: &'static AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| BusyGuard(flag))
+    }
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Hand `pw` to the reset waiting in `slot`; `false` if none is waiting
+/// (the password is then dropped, never sent anywhere).
+fn hand_password(slot: &PasswordSlot, pw: Option<Secret>) -> bool {
+    let waiting = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+    waiting.is_some_and(|s| s.send(pw).is_ok())
+}
+
+/// `/trust reset` (after y): a new cross-signing identity via the SDK's
+/// `Recovery::reset_identity`. OAuth servers get an approval URL (the SDK
+/// polls up to 2 minutes); UIAA servers ask the UI for the password, which
+/// arrives as [`hand_password`] and is never printed or logged.
+pub(crate) async fn reset_identity(client: &Client, tx: &Tx) -> anyhow::Result<()> {
+    let Some(_busy) = BusyGuard::take(&RESET_BUSY) else {
+        info(tx, None, "Identity reset already in progress".into());
+        return Ok(());
+    };
+    let me = client
+        .user_id()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?
+        .to_owned();
+    let Some(handle) = client.encryption().recovery().reset_identity().await? else {
+        reset_done(tx);
+        return Ok(());
+    };
+    match handle.auth_type() {
+        CrossSigningResetAuthType::OAuth(o) => {
+            // homeserver-chosen text: one line, no escapes
+            let url = terminal_text(o.approval_url.as_str());
+            info(tx, None, format!("Approve the identity reset: {url}"));
+            info(tx, None, "Approve it in the browser, waiting (up to 2 minutes)...".into());
+            handle.reset(o.as_auth_data()).await?;
+        },
+        CrossSigningResetAuthType::Uiaa(u) => {
+            let (send, recv) = oneshot::channel();
+            *RESET_PASSWORD.lock().unwrap_or_else(PoisonError::into_inner) = Some(send);
+            let _ = tx.send(MxEvent::PasswordNeeded);
+            let answer = tokio::time::timeout(PASSWORD_WAIT, recv).await;
+            RESET_PASSWORD.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let Ok(Ok(Some(pw))) = answer else {
+                handle.cancel().await;
+                info(
+                    tx,
+                    None,
+                    "Identity reset cancelled (the old backup is already gone: /trust reset again \
+                     to finish)"
+                        .into(),
+                );
+                return Ok(());
+            };
+            let user = UserIdentifier::Matrix(MatrixUserIdentifier::new(me.to_string()));
+            let auth = u.as_password_auth_data(user, pw.expose().to_owned());
+            drop(pw);
+            handle.reset(auth).await?;
+        },
+    }
+    reset_done(tx);
+    Ok(())
+}
+
+fn reset_done(tx: &Tx) {
+    info(tx, None, "Cross-signing identity reset: this device is now cross-signed".into());
+    info(tx, None, RECOVERY_HINT.into());
+}
+
+/// The password line the UI read for a waiting `/trust reset` (`None`:
+/// cancelled).
+pub(crate) fn reset_password(pw: Option<Secret>, tx: &Tx) {
+    let cancel = pw.is_none();
+    if !hand_password(&RESET_PASSWORD, pw) && !cancel {
+        info(tx, None, "No identity reset is waiting for a password (nothing sent)".into());
+    }
+}
+
+/// `/recover setup`: secret storage + key backup via `Recovery::enable`.
+/// The new recovery key is shown ONCE as a [`Line::Secret`] (never logged).
+pub(crate) async fn recover_setup(client: &Client, tx: &Tx) -> anyhow::Result<()> {
+    let recovery = client.encryption().recovery();
+    match recovery.state() {
+        RecoveryState::Enabled => {
+            info(
+                tx,
+                None,
+                "Recovery is already enabled -- /recover <key> imports your secrets with the \
+                 existing key"
+                    .into(),
+            );
+            return Ok(());
+        },
+        RecoveryState::Incomplete => {
+            info(
+                tx,
+                None,
+                "Recovery is set up but this device lacks the secrets -- /recover <key> to import \
+                 them (or /trust reset to start over)"
+                    .into(),
+            );
+            return Ok(());
+        },
+        RecoveryState::Disabled | RecoveryState::Unknown => {},
+    }
+    let key = recovery
+        .enable()
+        .await
+        .map_err(|e| anyhow::anyhow!("recovery setup failed: {e}"))?;
+    info(
+        tx,
+        None,
+        "Your recovery key (shown ONCE, never logged -- store it in a password manager; \
+         /recover <key> restores your secrets on a new device):"
+            .into(),
+    );
+    let _ = tx.send(MxEvent::Info {
+        room_id: None,
+        line: Line::Secret(Secret::new(key)),
+    });
+    Ok(())
+}
+
+/// Our own cross-signing state, for the warning after the first sync.
+pub(crate) async fn own_trust(client: &Client) -> anyhow::Result<OwnTrust> {
+    let enc = client.encryption();
+    enc.wait_for_e2ee_initialization_tasks().await;
+    let me = client.user_id().ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    Ok(OwnTrust {
+        identity: enc.request_user_identity(me).await?.is_some(),
+        cross_signed: enc.get_own_device().await?.is_some_and(|d| d.is_cross_signed_by_owner()),
+        private_keys: enc.cross_signing_status().await.is_some_and(|s| s.is_complete()),
+        recovery: enc.recovery().state() == RecoveryState::Enabled,
+    })
 }
 
 #[cfg(test)]
@@ -710,5 +888,39 @@ mod tests {
         );
         // a sender-chosen id the SDK does not know is never shown as a device
         assert_eq!(req_device("EVIL", None), ReqDevice::Unknown("EVIL".into()));
+    }
+
+    #[test]
+    fn test_reset_busy_guard() {
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        let first = BusyGuard::take(&FLAG).expect("free");
+        // a second /trust reset while one runs: refused
+        assert!(BusyGuard::take(&FLAG).is_none());
+        drop(first);
+        // finished (or failed): the next reset may run
+        assert!(BusyGuard::take(&FLAG).is_some());
+    }
+
+    #[test]
+    fn test_reset_password_hand_over() {
+        let slot: PasswordSlot = Mutex::new(None);
+        // nobody waiting: dropped, not sent
+        assert!(!hand_password(&slot, Some(Secret::new("hunter2"))));
+
+        let (send, mut recv) = oneshot::channel();
+        *slot.lock().unwrap() = Some(send);
+        assert!(hand_password(&slot, Some(Secret::new("hunter2"))));
+        let got = recv.try_recv().expect("delivered").expect("a password");
+        assert_eq!(got.expose(), "hunter2");
+        // the slot is one-shot
+        assert!(slot.lock().unwrap().is_none());
+        // and the password never shows in debug output
+        assert!(!format!("{got:?}").contains("hunter2"));
+
+        // empty line: the reset is told to cancel
+        let (send, mut recv) = oneshot::channel();
+        *slot.lock().unwrap() = Some(send);
+        assert!(hand_password(&slot, None));
+        assert_eq!(recv.try_recv().expect("delivered"), None);
     }
 }

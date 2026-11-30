@@ -156,6 +156,11 @@ pub(crate) enum BitchxCommand {
     },
     /// `/trust`: own cross-signing status.
     Trust,
+    /// `/trust reset`: new cross-signing identity (asks y/n first).
+    TrustReset,
+    /// `/recover setup`: enable secret storage + key backup, show the new
+    /// recovery key once.
+    RecoverSetup,
     /// `/recover <recovery key>`: import secrets from secure backup.
     Recover {
         key: Secret,
@@ -808,7 +813,13 @@ pub(crate) fn parse(input: &str) -> Result<Option<BitchxCommand>, BitchxError> {
         "version" => args.none(BitchxCommand::Version)?,
         "help" => args.none(BitchxCommand::Help)?,
         "encrypt" => args.none(BitchxCommand::Encrypt)?,
-        "trust" => args.none(BitchxCommand::Trust)?,
+        "trust" => match args.rest().map(|r| r.trim().to_string()) {
+            None => BitchxCommand::Trust,
+            Some(r) if r.eq_ignore_ascii_case("reset") => BitchxCommand::TrustReset,
+            Some(argument) => {
+                return Err(BitchxError::InvalidArgument { command: "trust", argument });
+            },
+        },
         "devices" => {
             let user = args.word();
             args.finish()?;
@@ -818,7 +829,12 @@ pub(crate) fn parse(input: &str) -> Result<Option<BitchxCommand>, BitchxError> {
             // The whole remainder: recovery keys are space-separated groups.
             // Errors must never echo it, so only `required_rest` is used.
             let key = args.required_rest("recovery key")?;
-            BitchxCommand::Recover { key: Secret::new(key.trim()) }
+            // `setup` (5 chars) can never be a recovery key (groups of 4).
+            if key.trim().eq_ignore_ascii_case(secret::SETUP) {
+                BitchxCommand::RecoverSetup
+            } else {
+                BitchxCommand::Recover { key: Secret::new(key.trim()) }
+            }
         },
         "react" => parse_react(&mut args)?,
         "verify" => BitchxCommand::Verify(parse_verify(&mut args)?),

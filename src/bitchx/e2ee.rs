@@ -72,6 +72,45 @@ pub(crate) fn verification_event_text(nick: &str, kind: &str) -> String {
     }
 }
 
+/// The `/trust reset` question: what a reset does, before anything is sent.
+pub(crate) const RESET_PROMPT: &str = "Reset your cross-signing identity? This creates a NEW identity \
+     for your account: the old key backup and secret storage are dropped, and your other devices \
+     and contacts must verify you again. [y/n]";
+
+/// The one-line hint for a device its own identity does not vouch for.
+pub(crate) const UNVERIFIED_HINT: &str = "This device is not verified by your identity: \
+     /recover <key>, verify it from another device, or /trust reset";
+
+/// The hint when the account has no recovery (secret storage) set up.
+pub(crate) const RECOVERY_HINT: &str =
+    "Recovery is not set up: /recover setup creates a recovery key for your secrets";
+
+/// Our own cross-signing state after the first sync.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct OwnTrust {
+    /// The account has a cross-signing identity (master key) on the server.
+    pub identity: bool,
+    /// This device is signed by that identity.
+    pub cross_signed: bool,
+    /// This device holds all three cross-signing private keys.
+    pub private_keys: bool,
+    /// Secret storage is set up and complete (`RecoveryState::Enabled`).
+    pub recovery: bool,
+}
+
+/// The startup warning (BitchX error lines) for `t`; empty when the device
+/// is fine or the account has no identity yet (nothing to be verified by).
+pub(crate) fn own_trust_lines(t: OwnTrust) -> Vec<Line> {
+    if !t.identity || (t.cross_signed && t.private_keys) {
+        return vec![];
+    }
+    let mut out = vec![Line::Error(UNVERIFIED_HINT.into())];
+    if !t.recovery {
+        out.push(Line::Error(RECOVERY_HINT.into()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use matrix_sdk::deserialized_responses::WithheldCode;
@@ -150,5 +189,49 @@ mod tests {
                 && p.contains("IRREVERSIBLE")
                 && p.ends_with("[y/n]")
         );
+    }
+
+    #[test]
+    fn test_own_trust_warning() {
+        let ok = OwnTrust {
+            identity: true,
+            cross_signed: true,
+            private_keys: true,
+            recovery: true,
+        };
+        assert!(own_trust_lines(ok).is_empty());
+        // no identity on the account yet: nothing to be verified by
+        assert!(own_trust_lines(OwnTrust::default()).is_empty());
+
+        // the unsigned device of the bug: identity made elsewhere, no keys
+        let bad = OwnTrust { identity: true, ..OwnTrust::default() };
+        let lines = own_trust_lines(bad);
+        assert_eq!(lines.len(), 2);
+        assert!(matches!(&lines[0], Line::Error(t)
+            if t.contains("not verified by your identity")
+                && t.contains("/recover <key>")
+                && t.contains("/trust reset")));
+        assert!(matches!(&lines[1], Line::Error(t) if t.contains("/recover setup")));
+
+        // signed but missing private keys still warns; recovery on: no setup hint
+        let keys = OwnTrust { private_keys: false, ..ok };
+        assert_eq!(own_trust_lines(keys), vec![Line::Error(UNVERIFIED_HINT.into())]);
+        // BitchX error style: ` iamBitchX: ...`
+        let rows = format_line(&own_trust_lines(keys)[0], "");
+        let row = text(&rows[0]);
+        assert!(row.contains("iamBitchX: This device is not verified"), "{row:?}");
+    }
+
+    #[test]
+    fn test_reset_prompt_says_what_it_does() {
+        for w in [
+            "NEW identity",
+            "backup",
+            "secret storage",
+            "verify you again",
+            "[y/n]",
+        ] {
+            assert!(RESET_PROMPT.contains(w), "{w}");
+        }
     }
 }

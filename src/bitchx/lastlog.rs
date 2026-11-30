@@ -25,6 +25,7 @@ pub(crate) fn searchable(line: &Line) -> bool {
             | Line::Logo(_)
             | Line::LogoRuns(_)
             | Line::Raw(_)
+            | Line::Secret(_)
     )
 }
 

@@ -4,7 +4,7 @@
 //! [`Line`]s, room snapshots for the windows, history backfill, and the
 //! executor for the [`Effect`]s the UI asks for. Everything it learns goes
 //! to the UI as [`MxEvent`]s over a channel.
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -560,6 +560,9 @@ async fn sync_run(
             let tx = tx.clone();
             let me = me.clone();
             attempts.store(0, Ordering::SeqCst);
+            if !TRUST_CHECKED.swap(true, Ordering::SeqCst) {
+                spawn_trust_check(client.clone(), tx.clone());
+            }
             crate::debug_tap::on_sync(&resp, &tx);
             let away_changed = away_rx.has_changed().unwrap_or(false);
             async move {
@@ -628,6 +631,22 @@ async fn sync_run(
             }
         })
         .await
+}
+
+/// The startup trust check runs once, after the first sync response.
+static TRUST_CHECKED: AtomicBool = AtomicBool::new(false);
+
+/// After the first sync: warn in the status window when this device is not
+/// verified by the account's cross-signing identity.
+fn spawn_trust_check(client: Client, tx: Tx) {
+    tokio::spawn(async move {
+        match crate::e2ee::own_trust(&client).await {
+            Ok(t) => {
+                let _ = tx.send(MxEvent::OwnTrust(t));
+            },
+            Err(e) => tracing::debug!("trust check: {e}"),
+        }
+    });
 }
 
 /// Measure the round trip to the homeserver every minute (`[Lag n]`).
@@ -1131,6 +1150,9 @@ async fn run(client: &Client, effect: Effect, tx: &Tx) -> anyhow::Result<()> {
         Effect::Devices(user) => crate::e2ee::devices(client, user, tx).await?,
         Effect::Trust => crate::e2ee::trust(client, tx).await?,
         Effect::Recover(key) => crate::e2ee::recover(client, key, tx).await?,
+        Effect::ResetIdentity => crate::e2ee::reset_identity(client, tx).await?,
+        Effect::ResetPassword(pw) => crate::e2ee::reset_password(pw, tx),
+        Effect::RecoverSetup => crate::e2ee::recover_setup(client, tx).await?,
         Effect::React { room_id, event_id, key } => {
             let room = room_of(client, &room_id)?;
             let event_id = EventId::parse(&event_id)?;

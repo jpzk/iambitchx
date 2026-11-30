@@ -15,6 +15,12 @@ impl App {
         self.apply_debug();
         match ev {
             MxEvent::Debug(line) => self.debug_line(line),
+            MxEvent::PasswordNeeded => self.ask_password(),
+            MxEvent::OwnTrust(t) => {
+                for line in crate::bitchx::e2ee::own_trust_lines(t) {
+                    self.windows[0].push(None, line);
+                }
+            },
             MxEvent::Room(snap) => return self.upsert_room(snap),
             MxEvent::Lines { room_id, lines, backfill } => {
                 let Some(idx) = self.window_of(&room_id) else {
