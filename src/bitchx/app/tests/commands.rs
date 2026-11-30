@@ -268,6 +268,7 @@ fn test_local_commands() {
         |s: &str| app.cur().lines.iter().any(|l| matches!(l, Line::Info(t) if t.contains(s)));
     assert!(help(" /theme "), "/help lists /theme");
     assert!(help("/theme terminal: use your terminal's own colours"));
+    assert!(help("/trust [reset]") && help("/recover setup"), "/help lists the identity commands");
     typed(&mut app, "/clear");
     assert!(app.cur().lines.is_empty());
 }

@@ -57,6 +57,29 @@ Type `/help` inside the client.
 `/alias` `/publish` `/ban` `/unban` `/kickban` `/power` `/lastlog` `/bind` `/react` `/get` `/upload`
 `/edit` `/redact` `/reply`
 
+Encryption (E2EE):
+
+- `/trust` — your cross-signing status (master / self-signing /
+  user-signing keys, whether this device is cross-signed, recovery state).
+- `/recover KEY` — import your secrets from secure backup with your
+  recovery key (masked while typed, never kept in history).
+- `/recover setup` — enable secret storage and key backup and print a new
+  recovery key **once** in the current window. Store it in a password
+  manager: the line is never written to log files, never found by
+  `/lastlog` and never sent to the debug log or notifications.
+- `/trust reset` — create a **new** cross-signing identity when no device
+  has the old keys any more (e.g. a device-code login after the device that
+  made the identity was wiped). It says what it does and asks `[y/n]`; the
+  old key backup and secret storage are dropped and your other devices and
+  contacts must verify you again. OAuth servers print an approval URL to
+  open in the browser (waits up to 2 minutes); password servers ask for
+  your account password on a hidden input line (never echoed, logged or
+  kept in history; an empty line cancels). Run `/recover setup` afterwards.
+- After the first sync, a device that your identity does not vouch for
+  gets a warning in the status window: `This device is not verified by
+  your identity: /recover <key>, verify it from another device, or /trust
+  reset` (plus a `/recover setup` hint when recovery is off).
+
 Reactions, typing, read receipts:
 
 - Reactions show as `* nick reacted 👍 to "short quote"` (key and quote

@@ -879,6 +879,10 @@ impl App {
                      verification; bare /verify lists flows, peer-started ones awaiting accept",
                 );
                 self.info(
+                    "/trust [reset]: cross-signing status, or a new identity (asks y/n); \
+                     /recover KEY: import secrets, /recover setup: new recovery key (shown once)",
+                );
+                self.info(
                     "Keys: Alt-1..9 window, Ctrl-N/Ctrl-P next/prev, PgUp/PgDn scroll, Tab nick",
                 );
                 vec![]
