@@ -744,10 +744,8 @@ pub(crate) async fn recover_setup(client: &Client, tx: &Tx) -> anyhow::Result<()
         },
         RecoveryState::Disabled | RecoveryState::Unknown => {},
     }
-    let key = recovery
-        .enable()
-        .await
-        .map_err(|e| anyhow::anyhow!("recovery setup failed: {e}"))?;
+    let enabled = client.encryption().recovery().enable().await;
+    let key = enabled.map_err(|e| anyhow::anyhow!("recovery setup failed: {e}"))?;
     info(
         tx,
         None,
