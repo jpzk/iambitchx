@@ -14,6 +14,7 @@
 - SAS emoji verification (/verify list|start|accept|yes|no|cancel); incoming requests are offered, never auto-accepted
 - Emoji verification works when both sides start at once: a SAS the peer starts on your own request shows the emoji right away; confirm / mismatch stay manual
 - Cross-signing and key backup enabled at login; /trust shows status; /recover KEY imports secrets from secure backup
+- /trust reset creates a new cross-signing identity (asks y/n; OAuth approval URL or hidden password prompt); /recover setup shows a new recovery key once, never logged; a startup warning names devices your identity does not verify
 - /devices [USER] lists devices and keys
 - Rooms as #channels; DMs via /msg and /query
 - /list searches the public room directory; spaces are tagged [space] in /list, /channels and their window

@@ -154,6 +154,10 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
     away; confirm / mismatch stay manual
   * cross-signing and key backup enabled at login; /trust shows
     the status, /recover KEY imports secrets from secure backup
+  * /trust reset makes a new cross-signing identity (asks y/n,
+    OAuth approval URL or hidden password); /recover setup shows
+    a new recovery key once, never logged; unverified devices
+    are warned at startup
   * /devices [USER] lists devices and their keys
   * rooms as #channels, DMs as /msg and /query windows
   * /list searches the public room directory; spaces are tagged

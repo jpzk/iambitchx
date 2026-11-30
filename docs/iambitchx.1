@@ -151,6 +151,44 @@ List pending flows; one waiting for your consent ends with
 A cancel from the peer shows its code and reason, e.g.
 .Ql NICK cancelled emoji verification (m.user: The user cancelled the verification.)
 
+.Sh "IDENTITY AND RECOVERY"
+.Bl -tag -width Ds
+.It Sy "/trust"
+Show your cross-signing status: master, self-signing and user-signing keys,
+whether this device is cross-signed, and the recovery state.
+.It Sy "/trust reset"
+Create a new cross-signing identity (for an account whose old keys no device has).
+Prints what it does and asks
+.Ql [y/n] ;
+nothing is sent on n.
+The old key backup and secret storage are dropped and your other devices and
+contacts must verify you again.
+On an OAuth server the client prints the approval URL; approve it in the browser
+(the client waits up to 2 minutes).
+On a password server it asks for your account password on a hidden input line,
+never echoed, logged or kept in history; an empty line cancels.
+Only one reset runs at a time.
+.It Sy "/recover KEY"
+Import your secrets from secure backup with your recovery key.
+The key is masked while typed and never kept in history.
+.It Sy "/recover setup"
+Enable secret storage and key backup and print a new recovery key once, in the
+current window.
+Store it safely: the line is never written to log files, never found by
+.Ic /lastlog ,
+and never sent to the debug log or notifications.
+If recovery is already enabled, the client says so.
+.El
+.Pp
+After the first sync, if your account has a cross-signing identity but this
+device is not cross-signed by it (or lacks its private keys), the status window shows
+.Dl iamBitchX: This device is not verified by your identity: /recover <key>, verify it from another device, or /trust reset
+and, when recovery is off, a
+.Ic /recover setup
+hint.
+.Ic /trust
+repeats the hint while the device is not cross-signed.
+
 .Sh "MESSAGE COMMANDS"
 .Bl -tag -width Ds
 .It Sy ":message"

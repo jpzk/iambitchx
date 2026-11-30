@@ -16,6 +16,28 @@ for that.
 
 ## [Unreleased]
 
+### Added
+
+- `/trust reset`: create a new cross-signing identity when no device has
+  the old keys (matrix-sdk `Recovery::reset_identity`). Says what it does
+  and asks `[y/n]` (nothing is sent on n); OAuth servers get the approval
+  URL (sanitised, one line), password servers a hidden password prompt
+  (never echoed, logged or kept in history; empty line cancels). One reset
+  at a time (`already in progress`).
+- `/recover setup`: enable secret storage and key backup
+  (`Recovery::enable`) and show the new recovery key once in the current
+  window, on a line that never reaches log files, `/lastlog`, the debug log
+  or notifications. Says so if recovery is already enabled.
+
+### Fixed
+
+- A device whose account identity was made elsewhere (e.g. a device-code
+  login after the original device was wiped) was silently unverified: after
+  the first sync the status window now warns `This device is not verified
+  by your identity: /recover <key>, verify it from another device, or
+  /trust reset` (plus a `/recover setup` hint when recovery is off), and
+  `/trust` repeats the hint while the device is not cross-signed.
+
 ### Changed
 
 - Site refreshed for v0.1.3: install and verify sections name the v0.1.3
