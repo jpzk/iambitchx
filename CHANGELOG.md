@@ -16,6 +16,8 @@ for that.
 
 ## [Unreleased]
 
+## [0.1.4] — 2026-12-01
+
 ### Added
 
 - First-run setup: with no `config.toml`, starting on a terminal asks for
@@ -56,6 +58,13 @@ for that.
   assets (new Apple Silicon `aarch64-apple-darwin` mac build), the verify
   section adds the maintainer GPG signature check (`SHA256SUMS.asc`), and
   the feature lists (page, JSON-LD, `llms.txt`) cover the 0.1.3 additions.
+
+### Known issues
+
+- Running the setup for a profile that already has a saved session from a
+  config with an explicit `url` (e.g. after deleting `config.toml`) writes a
+  config without `url`; the saved session is then refused (homeserver
+  mismatch) until `url = "<homeserver>"` is added to the profile.
 
 ## [0.1.3] — 2026-11-28
 
@@ -437,7 +446,8 @@ everything listed under `[0.1.1]` ships in this release.
   with it.
 - **matrix-rust-sdk** — Apache-2.0.
 
-[Unreleased]: https://github.com/jpzk/iambitchx/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/jpzk/iambitchx/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.4
 [0.1.3]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.3
 [0.1.2]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jpzk/iambitchx/releases/tag/v0.1.1
