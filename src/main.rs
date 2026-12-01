@@ -49,6 +49,7 @@ mod oauth;
     reason = "backend module under a no-edit policy; pedantic findings listed in report.md"
 )]
 mod session_guard;
+mod setup;
 #[allow(
     clippy::pedantic,
     reason = "backend module under a no-edit policy; pedantic findings listed in report.md"
@@ -119,11 +120,6 @@ async fn run(settings: ApplicationSettings, smoke: bool) -> anyhow::Result<()> {
 fn main() {
     let cli = Cli::parse();
 
-    let settings = ApplicationSettings::load(&cli).unwrap_or_else(|e| {
-        eprintln!("{e:#}");
-        process::exit(2);
-    });
-
     // Tokens, keys etc. are only readable by the user.
     #[cfg(unix)]
     #[allow(
@@ -133,6 +129,17 @@ fn main() {
     unsafe {
         libc::umask(0o077);
     };
+
+    // No config yet (or --setup): wizard on a terminal, help text otherwise.
+    if let Err(e) = setup::ensure_config(&cli) {
+        eprintln!("{e:#}");
+        process::exit(1);
+    }
+
+    let settings = ApplicationSettings::load(&cli).unwrap_or_else(|e| {
+        eprintln!("{e:#}");
+        process::exit(2);
+    });
 
     if let Err(e) = settings.create_dirs() {
         eprintln!("Cannot create data directories: {e}");
