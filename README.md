@@ -48,6 +48,36 @@ cargo build --release
 On first start you log in with your Matrix account (OAuth or device link).
 Type `/help` inside the client.
 
+### First run
+
+With no `config.toml` yet, starting iamBitchX in a terminal runs a short
+setup:
+
+1. your Matrix user id (`@you:example.org`) — the homeserver is found from
+   it (`.well-known` discovery), you are not asked for a URL;
+2. a profile name (default: the server name, e.g. `example.org`);
+3. the config that will be written, and a `[y/N]` confirmation.
+
+It writes `$XDG_CONFIG_HOME/iambitchx/config.toml` (or the `-C <dir>`
+directory) with mode `0600`, creating missing directories `0700`, and
+then goes straight into the normal login. No token or password is ever
+written to the config.
+
+- `iambitchx --setup` runs the setup explicitly. It never overwrites or
+  merges into an existing config: if one exists it exits non-zero and
+  prints the profile block to add by hand, or use
+  `iambitchx -C <new dir> --setup` for a separate config.
+- Without a terminal (stdin not a tty, e.g. scripts or services) there are
+  no prompts: it exits non-zero and prints the config path, a minimal
+  example config and the `--setup` hint.
+
+Minimal config (with a single profile, `default_profile` is optional):
+
+```toml
+[profiles.default]
+user_id = "@you:matrix.org"
+```
+
 ## Commands
 
 `/join` `/part` `/list` `/names` `/who` `/whois` `/msg` `/query` `/me`

@@ -18,6 +18,18 @@ for that.
 
 ### Added
 
+- First-run setup: with no `config.toml`, starting on a terminal asks for
+  the Matrix user id (homeserver discovered via `.well-known`), a profile
+  name (default: the server name), shows the config and asks `[y/N]`, then
+  writes `config.toml` with mode 0600 (new directories 0700, created
+  exclusively, never overwritten) and continues into the normal login. No
+  tokens or passwords are written.
+- `--setup` runs the setup explicitly; it refuses an existing config (exit
+  1, prints the profile block to add by hand, or `-C <dir> --setup`) and
+  never merges into it.
+- Without a terminal and no config, iamBitchX exits 1 with the config path,
+  a minimal example config and the `--setup` hint instead of a bare
+  "Please create a configuration file" line.
 - `/trust reset`: create a new cross-signing identity when no device has
   the old keys (matrix-sdk `Recovery::reset_identity`). Says what it does
   and asks `[y/n]` (nothing is sent on n); OAuth servers get the approval
