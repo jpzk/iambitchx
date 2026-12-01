@@ -30,7 +30,7 @@ pre{font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace}
   "applicationCategory": "CommunicationApplication",
   "operatingSystem": "Linux, macOS, Windows",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
-  "softwareVersion": "0.1.3",
+  "softwareVersion": "0.1.4",
   "url": "https://jpzk.github.io/iambitchx/",
   "codeRepository": "https://github.com/jpzk/iambitchx",
   "downloadUrl": "https://github.com/jpzk/iambitchx/releases",
@@ -40,6 +40,8 @@ pre{font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace}
     "End-to-end encryption (Olm/Megolm via matrix-rust-sdk)",
     "SAS emoji verification, also when both sides start at once",
     "Cross-signing and key backup, /recover from secure backup",
+    "First-run setup: a wizard on first start (Matrix user id, profile name, config preview), iambitchx --setup, and config help when started without a terminal",
+    "Own-device trust repair: /trust reset makes a new cross-signing identity, /recover setup enables key backup and shows the recovery key once, unverified-device warning after the first sync",
     "Rooms as channels, DMs via /msg and /query",
     "Public room directory via /list",
     "Channel creation and admin: /create, /ban, /power, IRC /mode mapped to room state",
@@ -99,7 +101,7 @@ href="https://github.com/jpzk/iambitchx/blob/main/NOTICE"
 ──[ status window ]─────────────────────────────────────────────────
 
 iamBitchX - Matrix client in the style of BitchX by panasync
-Version (iamBitchX v0.1.3) -- based on iamb by Ulyssa
+Version (iamBitchX v0.1.4) -- based on iamb by Ulyssa
 Using terminal type [vt100] (original bitchx logo, acidjazz)
 
                                                                ,
@@ -134,8 +136,10 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
 
   ▌ Matrix, properly
     end-to-end encryption, SAS emoji verification, device keys,
-    recovery. login by OAuth device link or password; tokens
-    refresh themselves before they expire.
+    recovery, /trust reset and /recover setup for your own
+    device. a first-run setup writes the config; login by OAuth
+    device link or password; tokens refresh themselves before
+    they expire.
 
   ▌ terminal native
     a BitchX-style status window, split windows, IRC-style
@@ -143,6 +147,29 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
 
 
 ──[ features ]──────────────────────────────────────────────────────
+
+  ▌ first run
+  * no config.toml on a terminal: a short setup asks your Matrix
+    id (@you:server, the homeserver is found from it) and a
+    profile name, previews the config and asks [y/N]; then the
+    normal login starts. no passwords or tokens in the config
+  * the config is written readable only by you and never
+    overwrites an existing one
+  * iambitchx --setup runs it on purpose; it refuses an existing
+    config and says how to add a second profile
+  * no terminal and no config: exits with the config path, a
+    minimal example and the --setup hint
+
+  ▌ your own device
+  * /trust reset makes a new cross-signing identity when no other
+    device has the old keys (asks y/n; OAuth servers show an
+    approval link, password servers ask for it hidden)
+  * /recover setup turns on key backup and shows the recovery
+    key once; it never reaches log files, /lastlog or
+    notifications
+  * after the first sync the status window warns when this
+    device is not verified by your identity; /trust says how
+    to fix it
 
   ▌ Matrix
   * end-to-end encryption (Olm/Megolm via matrix-rust-sdk);
@@ -154,10 +181,6 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
     away; confirm / mismatch stay manual
   * cross-signing and key backup enabled at login; /trust shows
     the status, /recover KEY imports secrets from secure backup
-  * /trust reset makes a new cross-signing identity (asks y/n,
-    OAuth approval URL or hidden password); /recover setup shows
-    a new recovery key once, never logged; unverified devices
-    are warned at startup
   * /devices [USER] lists devices and their keys
   * rooms as #channels, DMs as /msg and /query windows
   * /list searches the public room directory; spaces are tagged
@@ -227,52 +250,48 @@ Using terminal type [vt100] (original bitchx logo, acidjazz)
 
 ──[ install ]───────────────────────────────────────────────────────
 
-  every release ships for x86_64 linux (static musl), aarch64 linux,
-  apple silicon + x86_64 macOS and x86_64 windows. current: v0.1.3
-  -- check the releases page for newer tags and swap the version.
+  v0.1.4 ships for x86_64 linux (static musl), aarch64 linux,
+  apple silicon macOS and x86_64 windows. there is no intel mac
+  build in v0.1.4. current: v0.1.4 -- check the releases page
+  for newer tags and swap the version.
 
   releases: <a
 href="https://github.com/jpzk/iambitchx/releases"
 >https://github.com/jpzk/iambitchx/releases</a>
 
   R=<a
-href="https://github.com/jpzk/iambitchx/releases/download/v0.1.3"
->https://github.com/jpzk/iambitchx/releases/download/v0.1.3</a>
+href="https://github.com/jpzk/iambitchx/releases/download/v0.1.4"
+>https://github.com/jpzk/iambitchx/releases/download/v0.1.4</a>
 
   ▌ deb  (debian, ubuntu; amd64 or arm64)
-    curl -LO $R/iambitchx_0.1.3-1_amd64.deb
-    sudo apt install ./iambitchx_0.1.3-1_amd64.deb
+    curl -LO $R/iambitchx_0.1.4-1_amd64.deb
+    sudo apt install ./iambitchx_0.1.4-1_amd64.deb
+    (arm64: iambitchx_0.1.4-1_arm64.deb)
 
   ▌ rpm  (fedora, rhel, opensuse; x86_64 or aarch64)
-    curl -LO $R/iambitchx-0.1.3-1.x86_64.rpm
-    sudo dnf install ./iambitchx-0.1.3-1.x86_64.rpm
+    curl -LO $R/iambitchx-0.1.4-1.x86_64.rpm
+    sudo dnf install ./iambitchx-0.1.4-1.x86_64.rpm
+    (aarch64: iambitchx-0.1.4-1.aarch64.rpm)
 
-  ▌ tarball  (binary + man pages + desktop files)
-    curl -LO $R/iambitchx-0.1.3-aarch64-unknown-linux-gnu.tar.gz
-    tar xzf iambitchx-0.1.3-aarch64-unknown-linux-gnu.tar.gz
+  ▌ tarball  (aarch64 linux, glibc; binary + man pages + desktop)
+    curl -LO $R/iambitchx-0.1.4-aarch64-unknown-linux-gnu.tar.gz
+    tar xzf iambitchx-0.1.4-aarch64-unknown-linux-gnu.tar.gz
 
   ▌ musl  (static x86_64 linux, runs on any distro)
-    curl -LO $R/iambitchx-0.1.3-x86_64-unknown-linux-musl
-    chmod +x iambitchx-0.1.3-x86_64-unknown-linux-musl
-    ./iambitchx-0.1.3-x86_64-unknown-linux-musl
-    (also as iambitchx-0.1.3-x86_64-unknown-linux-musl.tar.gz)
+    curl -LO $R/iambitchx-0.1.4-x86_64-unknown-linux-musl
+    chmod +x iambitchx-0.1.4-x86_64-unknown-linux-musl
+    ./iambitchx-0.1.4-x86_64-unknown-linux-musl
+    (also as iambitchx-0.1.4-x86_64-unknown-linux-musl.tar.gz)
 
   ▌ mac  (apple silicon, M1 and later)
-    curl -LO $R/iambitchx-0.1.3-aarch64-apple-darwin
-    chmod +x iambitchx-0.1.3-aarch64-apple-darwin
+    curl -LO $R/iambitchx-0.1.4-aarch64-apple-darwin
+    chmod +x iambitchx-0.1.4-aarch64-apple-darwin
     xattr -d com.apple.quarantine \
-      iambitchx-0.1.3-aarch64-apple-darwin
-    (also as iambitchx-0.1.3-aarch64-apple-darwin.tar.gz)
-
-  ▌ mac  (intel x86_64)
-    curl -LO $R/iambitchx-0.1.3-x86_64-apple-darwin
-    chmod +x iambitchx-0.1.3-x86_64-apple-darwin
-    xattr -d com.apple.quarantine \
-      iambitchx-0.1.3-x86_64-apple-darwin
-    (also as iambitchx-0.1.3-x86_64-apple-darwin.tar.gz)
+      iambitchx-0.1.4-aarch64-apple-darwin
+    (also as iambitchx-0.1.4-aarch64-apple-darwin.tar.gz)
 
   ▌ windows  (x86_64)
-    download iambitchx-0.1.3-x86_64-pc-windows-msvc.exe
+    download iambitchx-0.1.4-x86_64-pc-windows-msvc.exe
     (or the .tar.gz) from the releases page and run it in
     windows terminal.
 
@@ -281,7 +300,13 @@ href="https://github.com/jpzk/iambitchx/releases/download/v0.1.3"
     ./target/release/iambitchx            # default profile
     ./target/release/iambitchx -P NAME    # another profile
 
-  first start logs you in (OAuth device link or password).
+  ▌ first run
+    start iambitchx. with no config.toml it asks your Matrix id
+    (@you:server) and a profile name, shows the config, [y/N].
+    then the normal login (OAuth device link or password).
+    iambitchx --setup runs the setup on purpose;
+    it never overwrites an existing config.
+
   type /help for the command list.
 
 
@@ -292,32 +317,30 @@ href="https://github.com/jpzk/iambitchx/releases/download/v0.1.3"
     sha256sum -c --ignore-missing SHA256SUMS
     (macOS: shasum -a 256 -c --ignore-missing SHA256SUMS)
 
-  ▌ signature -- SHA256SUMS is signed by the maintainer's GPG key:
-    curl -LO $R/SHA256SUMS.asc
+  ▌ signature -- v0.1.4 has no maintainer GPG signature; the
+    checksums above and the provenance attestations below are
+    the check. older releases (0.1.3 and earlier) also ship
+    SHA256SUMS.asc:
     curl -fsS <a
 href="https://github.com/jpzk.gpg"
 >https://github.com/jpzk.gpg</a> | gpg --import
     gpg --verify SHA256SUMS.asc SHA256SUMS
-    expect "Good signature" from key fingerprint
-      A6E6 9ED6 BC47 79F3 2817  2148 4CC1 AFDE 15B6 4EA3
-    check the fingerprint, not just the name. the signature
-    covers SHA256SUMS and SHA256SUMS covers every file, so a good
-    signature plus a passing checksum means the maintainer's files.
+    key A6E6 9ED6 BC47 79F3 2817  2148 4CC1 AFDE 15B6 4EA3
 
   ▌ provenance -- proves the file was built by this repo's release
     workflow from the tag (SLSA build provenance, signed via Sigstore;
     needs the GitHub CLI, gh 2.49+). always pin workflow + tag ref,
     --repo alone accepts any build of the repo:
-    gh attestation verify iambitchx-0.1.3-x86_64-unknown-linux-musl \
+    gh attestation verify iambitchx-0.1.4-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
       --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
-      --source-ref refs/tags/v0.1.3
+      --source-ref refs/tags/v0.1.4
 
   ▌ SBOM attestation (CycloneDX, x86_64 linux binary and tgz):
-    gh attestation verify iambitchx-0.1.3-x86_64-unknown-linux-musl \
+    gh attestation verify iambitchx-0.1.4-x86_64-unknown-linux-musl \
       --repo jpzk/iambitchx \
       --signer-workflow jpzk/iambitchx/.github/workflows/release.yml \
-      --source-ref refs/tags/v0.1.3 \
+      --source-ref refs/tags/v0.1.4 \
       --predicate-type <a
 href="https://cyclonedx.org/bom"
 >https://cyclonedx.org/bom</a>

@@ -4,17 +4,25 @@
 > vocabulary (channels, /join, /msg, /slap, /away), Matrix underneath,
 > end-to-end encrypted. A fork of iamb (https://iamb.chat) by Ulyssa,
 > built on matrix-rust-sdk. Apache-2.0. Written in Rust; releases for
-> x86_64/aarch64 Linux, aarch64 (Apple Silicon)/x86_64 macOS and x86_64
-> Windows. Current release: v0.1.3.
+> x86_64/aarch64 Linux, aarch64 (Apple Silicon) macOS and x86_64
+> Windows. Current release: v0.1.4 (no Intel macOS build in v0.1.4).
 
 ## Features
+
+### First run
+- With no config.toml on a terminal, a setup wizard asks for the Matrix user id (@you:server; the homeserver is discovered from it) and a profile name, previews the config and asks [y/N], then starts the normal login; no passwords or tokens are written to the config
+- The config is written readable only by you (0600) and never overwrites an existing one
+- iambitchx --setup runs the setup explicitly; it refuses an existing config and explains how to add a second profile
+- Without a terminal and without a config, iamBitchX exits with the config path, a minimal example and the --setup hint
 
 ### Matrix
 - End-to-end encryption (Olm/Megolm via matrix-rust-sdk); /encrypt enables it in a channel
 - SAS emoji verification (/verify list|start|accept|yes|no|cancel); incoming requests are offered, never auto-accepted
 - Emoji verification works when both sides start at once: a SAS the peer starts on your own request shows the emoji right away; confirm / mismatch stay manual
 - Cross-signing and key backup enabled at login; /trust shows status; /recover KEY imports secrets from secure backup
-- /trust reset creates a new cross-signing identity (asks y/n; OAuth approval URL or hidden password prompt); /recover setup shows a new recovery key once, never logged; a startup warning names devices your identity does not verify
+- /trust reset creates a new cross-signing identity when no other device has the old keys (asks y/n; OAuth servers show an approval link, password servers prompt for the password hidden)
+- /recover setup turns on key backup and shows the recovery key once; it never reaches log files, /lastlog or notifications
+- After the first sync the status window warns when this device is not verified by your identity; /trust says how to fix it
 - /devices [USER] lists devices and keys
 - Rooms as #channels; DMs via /msg and /query
 - /list searches the public room directory; spaces are tagged [space] in /list, /channels and their window
@@ -56,9 +64,10 @@
 - /ctcp is recognised but reports "Not supported on Matrix"
 
 ### Install and verify
-- Release assets: .deb (amd64, arm64), .rpm (x86_64, aarch64), aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl (static), aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc (binary and .tar.gz each)
-- SHA256SUMS covers every file; SHA256SUMS.asc is the maintainer GPG signature (key A6E6 9ED6 BC47 79F3 2817  2148 4CC1 AFDE 15B6 4EA3, https://github.com/jpzk.gpg): gpg --verify SHA256SUMS.asc SHA256SUMS
-- SLSA build provenance and CycloneDX SBOM attestations: gh attestation verify FILE --repo jpzk/iambitchx --signer-workflow jpzk/iambitchx/.github/workflows/release.yml --source-ref refs/tags/v0.1.3
+- Release assets (v0.1.4): .deb (amd64, arm64), .rpm (x86_64, aarch64), aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl (static), aarch64-apple-darwin, x86_64-pc-windows-msvc (binary and .tar.gz each), CycloneDX SBOM iambitchx-0.1.4.cdx.json; no Intel macOS build in v0.1.4
+- First run: start iambitchx, answer the Matrix user id and profile name, confirm the config, then log in (OAuth device link or password)
+- SHA256SUMS covers every file: sha256sum -c --ignore-missing SHA256SUMS. v0.1.4 has no maintainer GPG signature; checksums plus the attestations below are the check. Older releases (0.1.3 and earlier) also ship SHA256SUMS.asc (key A6E6 9ED6 BC47 79F3 2817  2148 4CC1 AFDE 15B6 4EA3, https://github.com/jpzk.gpg)
+- SLSA build provenance and CycloneDX SBOM attestations: gh attestation verify FILE --repo jpzk/iambitchx --signer-workflow jpzk/iambitchx/.github/workflows/release.yml --source-ref refs/tags/v0.1.4
 
 ## Links
 - [Source repository](https://github.com/jpzk/iambitchx)
