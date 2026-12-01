@@ -16,6 +16,14 @@ for that.
 
 ## [Unreleased]
 
+### Changed
+
+- Website and llms.txt for v0.1.4: install and verify use the v0.1.4
+  asset names (no Intel macOS build, no GPG signature in this release;
+  `SHA256SUMS` + attestations are the check), a "First run" step, and the
+  first-run setup, `/trust reset`, `/recover setup` and unverified-device
+  warning in the feature lists.
+
 ## [0.1.4] — 2026-12-01
 
 ### Added
