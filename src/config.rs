@@ -64,6 +64,12 @@ pub(crate) struct Cli {
     /// window and the first room as plain text, then exit.
     #[clap(long)]
     pub smoke: bool,
+
+    /// Run the interactive first-run setup: ask for the Matrix user id and a
+    /// profile name, then write a minimal `config.toml`. Never overwrites an
+    /// existing config file.
+    #[clap(long)]
+    pub setup: bool,
 }
 
 /// A saved login.
@@ -278,11 +284,20 @@ fn config_base(
         .or_else(fallback)
 }
 
-fn valid_profile_name(name: &str) -> bool {
+pub(crate) fn valid_profile_name(name: &str) -> bool {
     let mut chars = name.chars();
 
     chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// The application config directory for `cli`: `-C`, `$XDG_CONFIG_HOME` or the
+/// platform default, plus the app dir name (legacy `iamb/` honoured).
+pub(crate) fn config_dir(cli: &Cli) -> anyhow::Result<PathBuf> {
+    let base =
+        config_base(cli.config_directory.clone(), env::var_os("XDG_CONFIG_HOME"), dirs::config_dir)
+            .ok_or_else(|| anyhow!("No configuration directory found; use -C"))?;
+    Ok(app_dir(&base))
 }
 
 /// Everything resolved for the active profile.
@@ -314,13 +329,7 @@ pub(crate) struct ApplicationSettings {
 
 impl ApplicationSettings {
     pub(crate) fn load(cli: &Cli) -> anyhow::Result<Self> {
-        let base = config_base(
-            cli.config_directory.clone(),
-            env::var_os("XDG_CONFIG_HOME"),
-            dirs::config_dir,
-        )
-        .ok_or_else(|| anyhow!("No configuration directory found; use -C"))?;
-        let config_dir = app_dir(&base);
+        let config_dir = config_dir(cli)?;
         let (config, path) = Config::load(&config_dir)?;
 
         let mut s = Self::resolve(
